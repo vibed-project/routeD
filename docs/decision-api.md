@@ -1,12 +1,18 @@
 # Decision API
 
-> Field semantics are implemented in `crates/decision` (phase 1); the HTTP wire format lands in phase 2.
+> Field semantics are implemented in `crates/decision`; the HTTP endpoints are
+> served by `crates/ingress-inline` on `--http-addr` in both ingress modes.
 
 ## `POST /v1/decide`
 
 Body: the raw OpenAI-format request (same as would be sent to the gateway).
-Headers: the same `X-Routed-*` request headers. Idempotent; no side effects
-beyond telemetry. Response: the `Decision` JSON below.
+Headers: the same `X-Routed-*` request headers, plus `X-Routed-Path` naming the
+original request path when it is not `/v1/chat/completions` (one of
+`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/messages`,
+`/v1/responses`; anything else is a 400). Idempotent; no side effects beyond
+telemetry and, with `--feedback-dir`, the decision journal. Response: `200`
+with the `Decision` JSON below (also for `BLOCK`) and the response headers
+listed further down.
 
 ## `POST /v1/feedback`
 
@@ -14,10 +20,16 @@ beyond telemetry. Response: the `Decision` JSON below.
 { "decisionId": "01J...", "outcome": { "rating": 4, "success": true, "tokensIn": 812, "tokensOut": 133, "latencyMs": 1430, "costEUR": 0.0031 }, "source": "agent" }
 ```
 
-Accepted feedback is persisted (with the decision journal) when the router
+The body is capped at 64 KiB and `decisionId` must be a ULID; `source` is one
+of `user`, `agent` or `gateway` (anything else is recorded as `unknown`).
+Accepted feedback returns `202` and is persisted (with the decision journal) when the router
 runs with `--feedback-dir`, and consumed by the offline trainer; the
 trainer labels a decision positive on `success: true` or `rating >= 4`
 (ADR-0018). Feedback never changes routing online.
+
+Both endpoints run the pluggable `Authenticator` before reading the body
+(ADR-0020). The default allows every caller; a denial returns `401` or `403`
+with the OpenAI error envelope.
 
 ## Request headers (untrusted; may only restrict)
 
@@ -50,7 +62,7 @@ document is on the span), `X-Routed-Estimated-Cost`.
 | `dataClass` | string | Effective data class |
 | `classification` | object | `task`, `complexity`, `riskScore`, `piiEntities` |
 | `candidates[]` | array | Every candidate with `eliminatedBy` or scores; `selected: true` on the winner |
-| `estimatedCost*`, `estimatedSavings*` | number | Savings vs the most expensive surviving candidate; currency suffix per policy |
+| `estimatedCostEUR`, `estimatedSavingsEUR` | number | In EUR (ADR-0009); savings vs the most expensive surviving candidate |
 | `latencyMs` | number | Decision latency |
 | `snapshotHash` | `sha256:...` | Snapshot the decision was made against |
 | `reason` | string | Why the request was blocked, passed through, or routed via fallback |
@@ -65,4 +77,4 @@ Every `eliminatedBy` value comes from a closed set: `hardConstraints.denyIfRiskS
 `capabilities.tools`, `capabilities.contextWindow`, `security.maxRiskScore`, `security.toolCallingAllowed`,
 `hardConstraints.maxCostPerRequestEUR`, `qualityFloor`.
 
-See `README.md` for a full example.
+See the [repository README](https://github.com/vibed-project/routeD#how-it-works) for a full example.
