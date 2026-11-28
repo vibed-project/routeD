@@ -53,6 +53,6 @@ proxy_handler_instance = RoutedHook()
 Fail closed: let the hook raise when routeD is unreachable rather than
 falling through to the requested model.
 
-Send outcomes back for the phase 6 feedback loop with
+Send outcomes back for the offline feedback loop (ADR-0018) with
 `POST /v1/feedback` (`decisionId` from the `X-Routed-Decision-Id` header or
 the decision JSON).

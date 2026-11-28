@@ -1,7 +1,5 @@
 # Architecture
 
-> Draft. Updated as phases land.
-
 routeD is a decision layer between callers and an LLM gateway. One binary
 (`routed`) serves two ingress modes and a decision API; an operator compiles
 CRDs into snapshots; `routedctl` reuses the same compiler and engine offline.
