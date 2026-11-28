@@ -186,25 +186,29 @@ cardinality is bounded by configuration.
 
 | Metric | Labels | Meaning |
 |--------|--------|---------|
-| `routed_decisions_total` | `outcome`, `policy`, `tier`, `data_class`, `mode` | Decisions taken |
+| `routed_decisions_total` | `outcome`, `policy`, `tier`, `data_class`, `mode` (`inline`, `extproc`, `decide`, `dry-run`) | Decisions taken |
 | `routed_decision_latency_seconds` | histogram | Decision latency |
-| `routed_estimated_cost_eur_total` | `tier` | Estimated spend routed to each tier |
+| `routed_estimated_cost_eur_total` | `name` (tier) | Estimated spend routed to each tier |
 | `routed_estimated_savings_eur_total` | | Estimated savings against the most expensive surviving candidate |
-| `routed_classifier_latency_seconds` | `classifier` | Classification latency |
+| `routed_classifier_latency_seconds` | `name` (classifier), histogram | Classification latency |
 | `routed_classifier_errors_total` | `classifier`, `kind` | Classifier errors and timeouts |
-| `routed_blocked_total` | `reason` | Blocks by reason |
-| `routed_snapshot_age_seconds` | | Age of the loaded snapshot |
+| `routed_blocked_total` | `name` (reason) | Blocks by reason |
+| `routed_snapshot_age_seconds` | | Seconds since the current snapshot was loaded |
 | `routed_upstream_requests_total` | `status` | Inline-mode forwarding results |
-| `routed_hint_ignored_total` | `kind` | Ignored or rejected `X-Routed-*` hints |
+| `routed_hint_ignored_total` | `name` (kind) | Ignored or rejected `X-Routed-*` hints |
+| `routed_requests_rejected_total` | `name` (reason, for example `not-ready`, `malformed`) | Requests rejected before a decision was made |
 
 Counter families appear in a scrape once they have their first observation.
+The operator exposes its own metrics on its metrics port:
+`routed_operator_reconciles_total`, `routed_operator_compile_errors` (compile
+errors in the most recent reconcile) and `routed_operator_is_leader`.
 `examples/observability/grafana-dashboard.json` is an importable dashboard over
 these series.
 
 Two of them are worth alerting on: a rising `routed_classifier_errors_total`
-means decisions are falling back rather than being reasoned, and a rising
-`routed_snapshot_age_seconds` means configuration changes are not reaching the
-routers.
+means decisions are falling back rather than being reasoned, and a
+`routed_snapshot_age_seconds` older than your last configuration change means
+that change has not reached the routers.
 
 ### Traces and logs
 
@@ -245,7 +249,7 @@ router --feedback-dir  ->  decisions.jsonl + feedback.jsonl  ->  trainer  ->  mo
 2. **Ship.** The files grow unbounded on an emptyDir. Rotate them or run a
    sidecar, which is what `extraContainers` and `extraVolumes` are for.
 3. **Train.** Export the snapshot the decisions were made against, then run the
-   offline trainer from `trainer/` (Python 3.12 with `uv`, numpy only):
+   offline trainer from `trainer/` (Python 3.12 with `uv`; numpy and onnx):
 
    ```sh
    routedctl validate resources.yaml --emit-snapshot snapshot.json
@@ -263,8 +267,8 @@ router --feedback-dir  ->  decisions.jsonl + feedback.jsonl  ->  trainer  ->  mo
 
 A trained model can only refine `predictedQuality`. Poisoned feedback can
 therefore degrade a future, offline-trained model, and that model still cannot
-loosen a hard constraint. Feedback is not authenticated beyond your platform's
-ingress controls. Contract:
+loosen a hard constraint. Feedback is unauthenticated by default; see
+[Access to the decision APIs](#access-to-the-decision-apis). Contract:
 [ADR-0018](./adr/0018-feedback-records-and-learned-router.md).
 
 ## Model artifacts
@@ -282,11 +286,12 @@ Cache hits re-verify the digest, downloads are written to a temp file and
 renamed into place only after verification, and a mismatch never enters the
 cache. `routedctl models pull <uri>` pre-warms the same cache the router uses.
 The cache directory comes from `ROUTED_MODEL_CACHE`, defaulting to
-`~/.cache/routed/models`. Because the chart runs the router with a read-only
+`~/.cache/routed/models` (or `/var/cache/routed/models` when `HOME` is unset). Because the chart runs the router with a read-only
 root filesystem, an install that fetches remote artifacts needs a writable
 volume with `ROUTED_MODEL_CACHE` pointing at it.
 
-Set `ROUTED_ARTIFACT_COSIGN_PUB` to a cosign public key to additionally require
+Set `ROUTED_ARTIFACT_COSIGN_PUB` to the path of a cosign public key (an ECDSA
+P-256 `cosign.pub` in PEM form) to additionally require
 a valid signature on every `oci://` artifact, checked before any artifact bytes
 are fetched. It fails closed in both directions: a missing signature manifest
 is a verification failure rather than a fallback to pin-only trust, and an
@@ -312,7 +317,7 @@ Verify an image before rolling it out:
 
 ```sh
 cosign verify \
-  --certificate-identity-regexp '^https://github.com/vibed-project/routed/' \
+  --certificate-identity-regexp '^https://github.com/vibed-project/routeD/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/vibed-project/routed:v0.1.3
 ```
