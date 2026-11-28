@@ -44,10 +44,10 @@ and manage the fallback snapshot ConfigMap and the leader-election Lease.
 ### Install
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.2 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.3 \
   --namespace ai-platform --create-namespace \
   --set mode=extproc \
-  --set image.tag=v0.1.2 \
+  --set image.tag=v0.1.3 \
   --set operator.enabled=true \
   --set operator.webhook.enabled=true
 ```
@@ -314,7 +314,7 @@ Verify an image before rolling it out:
 cosign verify \
   --certificate-identity-regexp '^https://github.com/vibed-project/routed/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/vibed-project/routed:v0.1.2
+  ghcr.io/vibed-project/routed:v0.1.3
 ```
 
 `cargo deny` gates advisories and licenses in CI, and the toolchain and runtime

@@ -1,6 +1,6 @@
 # Threat model
 
-> v0.1.0. Review this document when a trust boundary changes; ADRs referenced
+> v0.1.3. Review this document when a trust boundary changes; ADRs referenced
 > throughout carry the detailed contracts.
 
 ## What routeD is trusted with
