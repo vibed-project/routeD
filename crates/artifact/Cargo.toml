@@ -19,7 +19,8 @@ p256.workspace = true
 base64ct.workspace = true
 
 [dev-dependencies]
-rand_core = { version = "0.6", features = ["getrandom"] }
+# `getrandom` enables `Generate::generate()` for test key pairs.
+p256 = { workspace = true, features = ["getrandom"] }
 
 [lints]
 workspace = true
