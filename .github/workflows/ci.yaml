@@ -50,10 +50,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: dtolnay/rust-toolchain@1.92.0
+      # Same cargo-deny version as the release gate (release.yml) and the
+      # toolchain image, so PR CI and releases judge advisories alike.
+      - uses: taiki-e/install-action@v2
         with:
-          command: check
-          arguments: --all-features
+          tool: cargo-deny@0.22.2
+      - run: make deny CARGO=cargo
 
   # No toolchain needed: SPDX headers, crate boundaries, toolchain pin consistency.
   hygiene:
