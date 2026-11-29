@@ -9,9 +9,23 @@ targets = [
 [advisories]
 db-path = ".cache/advisory-db"
 yanked = "deny"
+# Report unmaintained crates anywhere in the graph, not only direct
+# dependencies. cargo-deny 0.21+ defaults to "workspace", which silently
+# hid the two transitive ones below (and let PR CI and the release gate,
+# then on different cargo-deny versions, disagree).
+unmaintained = "all"
 # Every ignore needs a reason comment and should be dropped once it stops
 # matching (cargo-deny warns `advisory-not-detected`).
-ignore = []
+ignore = [
+  # paste: unmaintained, no known vulnerability. A proc-macro that only
+  # runs at compile time, pulled in by tokenizers (routed-classify).
+  # Drop when tokenizers moves off it.
+  { id = "RUSTSEC-2024-0436", reason = "compile-time proc-macro via tokenizers; no runtime code" },
+  # unsafe-libyaml: unmaintained, no known vulnerability. Backs
+  # serde_yaml_ng, which parses operator-supplied policy YAML
+  # (routed-policy). Replace with a maintained YAML parser.
+  { id = "RUSTSEC-2024-0449", reason = "unmaintained, no known vuln; via serde_yaml_ng; replacement tracked" },
+]
 
 [licenses]
 allow = [
