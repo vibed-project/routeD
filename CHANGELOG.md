@@ -6,6 +6,13 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.4] - 2026-11-29
+
+A security release: the v0.1.3 images and SBOMs were built before these
+updates and contain the affected versions. Upgrade to v0.1.4.
+
 ### Security
 
 - Dependency updates clearing the RustSec advisories that failed `cargo deny`:

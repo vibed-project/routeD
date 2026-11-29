@@ -46,6 +46,6 @@
   "estimatedCostEUR": 0.000158,
   "estimatedSavingsEUR": 0.0,
   "latencyMs": 0,
-  "snapshotHash": "sha256:50b4f3d79c33cde9e6affa84d8a931b563d248813d5ccd55b490c52fa1c00704",
+  "snapshotHash": "sha256:e00ccb9c973f2b86674faafca63713faa6170514e56520b230d2493ac2c8788c",
   "reason": "no candidate meets qualityFloor 0.75; keeping the best available quality"
 }
