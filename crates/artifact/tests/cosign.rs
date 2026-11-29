@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
+use p256::elliptic_curve::Generate as _;
 use p256::pkcs8::EncodePublicKey as _;
 use routed_artifact::FetchError;
 use routed_artifact::cosign::CosignVerifier;
@@ -62,7 +63,7 @@ fn fixture(signing_key: &SigningKey, pub_pem: &str, signed_digest: &str) -> Sign
 }
 
 fn keypair() -> (SigningKey, String) {
-    let key = SigningKey::random(&mut rand_core::OsRng);
+    let key = SigningKey::generate();
     let pem = key
         .verifying_key()
         .to_public_key_pem(p256::pkcs8::LineEnding::LF)

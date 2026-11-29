@@ -9,12 +9,9 @@ targets = [
 [advisories]
 db-path = ".cache/advisory-db"
 yanked = "deny"
-ignore = [
-  # `paste` is unmaintained (informational, no vulnerability). Build-time
-  # proc-macro pulled in by `tokenizers` (feature `onnx`); drop this when
-  # tokenizers moves off it.
-  "RUSTSEC-2024-0436",
-]
+# Every ignore needs a reason comment and should be dropped once it stops
+# matching (cargo-deny warns `advisory-not-detected`).
+ignore = []
 
 [licenses]
 allow = [
