@@ -1,6 +1,6 @@
 # Threat model
 
-> v0.1.0. Review this document when a trust boundary changes; ADRs referenced
+> v0.1.3. Review this document when a trust boundary changes; ADRs referenced
 > throughout carry the detailed contracts.
 
 ## What routeD is trusted with
@@ -72,8 +72,8 @@ by default so it cannot lock out remediation (ADR-0015). Snapshots are
 content-hashed; the router logs the hash on every swap and each decision
 records `snapshotHash` for audit. Operator RBAC is minimal (read CRDs,
 write status, one ConfigMap, one Lease); the router has **no** Kubernetes
-API access at all (ADR-0014). gRPC snapshot distribution is in-cluster
-plaintext in v0.1.0 - see Gaps.
+API access at all (ADR-0014). gRPC snapshot distribution is plain TCP by
+default, with mutual TLS opt-in (ADR-0021).
 
 Residual / gaps: anyone with CRD write access controls routing; that is the
 intended administrative boundary - protect it with Kubernetes RBAC. The
@@ -124,8 +124,10 @@ through the same review-and-pin pipeline as any artifact and still cannot
 loosen hard constraints. Journal writes are bounded and drop-not-block.
 Client-controlled strings are length-capped before reaching logs or spans.
 
-Residual: feedback is unauthenticated beyond the platform's ingress
-controls; rate limiting and caller auth are the gateway's job (ADR-0001).
+Residual: feedback is unauthenticated by default, beyond the platform's
+ingress controls; an `Authenticator` composed in at build time can require
+caller identity on `/v1/decide` and `/v1/feedback` (ADR-0020). Rate limiting
+and end-user auth are the gateway's job (ADR-0001).
 Journal files grow unbounded on the emptyDir; rotate or ship them.
 
 ### 7. Denial of service

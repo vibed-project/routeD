@@ -21,7 +21,7 @@ The classifier gate runs against the committed fixture model
 (`crates/classify/tests/fixtures/`, regenerable with
 `trainer/scripts/make_classifier_fixture.py`), so it bounds the
 tokenize -> run -> extract pipeline, not a production model. Re-calibrate
-when a real trained classifier lands (phase 6).
+when a real trained classifier lands.
 
 ## Reference runner class
 

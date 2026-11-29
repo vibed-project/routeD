@@ -104,12 +104,15 @@ Per-gateway guides live under [integrations](./integration/README.md).
 
 ## Status
 
-routeD is at **v0.1.2** and pre-1.0, so minor versions may still break APIs.
+routeD is at **v0.1.3** and pre-1.0, so minor versions may still break APIs.
 Both ingress modes work end to end, the operator reconciles CRDs into
 distributed snapshots with admission validation, ONNX classifiers and the
 learned router load behind the `onnx` cargo feature, the feedback loop feeds
 the offline trainer, and releases ship cosign-signed images with CycloneDX
-SBOMs. The delivered scope per phase is in the [roadmap](./roadmap.md).
+SBOMs. Since v0.1.0 the decision APIs gained an authentication seam, snapshot
+distribution supports mutual TLS, and `oci://` model artifacts can require a
+cosign signature (see [Operations](./operations.md)). The delivered scope per
+phase is in the [roadmap](./roadmap.md).
 
 The project is licensed under Apache-2.0.
 

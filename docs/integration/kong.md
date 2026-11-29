@@ -33,4 +33,4 @@ runtime) in the access phase:
    `failure_mode_allow: false` semantics elsewhere.
 
 Report outcomes to `POST /v1/feedback` (with the decision id) to feed the
-phase 6 learning loop.
+offline feedback loop (ADR-0018).
