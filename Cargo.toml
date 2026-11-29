@@ -54,7 +54,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 base64 = "0.23"
 indexmap = { version = "2", features = ["serde"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
-opentelemetry = "0.32"
+opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.32", features = ["rt-tokio"] }
 opentelemetry-otlp = { version = "0.32", features = ["grpc-tonic", "trace"] }
 tracing-opentelemetry = "0.33"
