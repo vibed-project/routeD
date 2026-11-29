@@ -14,7 +14,7 @@ routeD optimises primarily for **cost** and **security / data sovereignty**,
 secondarily for quality and latency, and explains every decision in a
 machine-readable, auditable form.
 
-> Status: **v0.1.3**. Both ingress modes work end to end, the operator
+> Status: **v0.1.4**. Both ingress modes work end to end, the operator
 > reconciles CRDs into distributed snapshots with admission validation,
 > ONNX classifiers and the learned router load behind the `onnx` feature,
 > the feedback loop feeds the offline trainer, and releases ship signed
