@@ -6,7 +6,26 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Security
+
+- Dependency updates clearing the RustSec advisories that failed `cargo deny`:
+  - `rustls` 0.23.43 -> 0.23.46 (RUSTSEC-2026-0285, RUSTSEC-2026-0346,
+    RUSTSEC-2026-0348, RUSTSEC-2026-0349).
+  - `webpki-roots` 1.0.9 -> 1.0.12 (RUSTSEC-2026-0381) and `rustls-webpki`
+    0.103.15 -> 0.103.17 (RUSTSEC-2026-0382).
+  - `tokio` 1.53.1 -> 1.54.1 (RUSTSEC-2026-0386, unsound `AsyncFd`
+    constructors).
+  - `p256` 0.13 -> 0.14, which moves `crypto-bigint` 0.5.5 -> 0.7.11
+    (RUSTSEC-2026-0387, constant-time timing issues). routeD only verifies
+    cosign signatures with public keys, so it was not exposed, but no 0.5.x
+    fix exists.
+  - `pulldown-cmark` 0.13.4 -> 0.13.6 (RUSTSEC-2026-0414, RUSTSEC-2026-0433).
+  - `url` 2.5.8 -> 2.5.9 (RUSTSEC-2026-0592).
+  - `kube` family 4.2.0 -> 4.2.1 (RUSTSEC-2026-0600). routeD uses
+    `rustls-tls`, not the affected `openssl-tls`, so it was not exposed.
+  - Yanked `chacha20` 0.10.1 -> 0.10.2.
+- `deny.toml`: removed the stale ignore for RUSTSEC-2024-0436 (`paste`),
+  which cargo-deny no longer matches.
 
 ## [0.1.3] - 2026-08-23
 
