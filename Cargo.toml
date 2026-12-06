@@ -5,7 +5,7 @@ members = ["cmd/*", "crates/*", "test/mockgateway"]
 [workspace.package]
 version = "0.1.4"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/vibed-project/routed"
 homepage = "https://github.com/vibed-project/routed"
