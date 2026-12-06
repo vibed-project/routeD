@@ -6,7 +6,19 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Inline ingress: a request body over `max_body_bytes` now gets its 413
+  delivered reliably. After the limit is hit the router reads and discards a
+  bounded tail (at most 1 MiB or 1 s) before answering, and the 413 carries
+  `Connection: close`. Previously the connection was closed while the client
+  was still uploading, so clients that report the failed write first (hyper
+  1.13 does) saw a broken pipe instead of the 413. Oversized bodies are still
+  never buffered beyond the limit nor forwarded upstream.
+
+### Changed
+
+- `hyper` 1.12.0 -> 1.13.0.
 
 ## [0.1.4] - 2026-11-29
 
