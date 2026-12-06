@@ -203,8 +203,7 @@ impl FeedbackSink for JsonlSink {
 pub fn now_rfc3339() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs());
     // Days-to-date conversion (proleptic Gregorian), valid for 1970..9999.
     let days = secs / 86_400;
     let (mut y, mut rem) = (1970u64, days);

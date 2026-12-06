@@ -57,7 +57,7 @@ impl Default for Config {
             max_body_bytes: 10 * 1024 * 1024,
             classify_timeout: Duration::from_millis(25),
             classify_concurrency: 8,
-            stream_idle_timeout: Duration::from_secs(60),
+            stream_idle_timeout: Duration::from_mins(1),
             decision_header_max: 4096,
             passthrough_all: false,
         }

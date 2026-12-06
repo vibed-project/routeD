@@ -18,6 +18,15 @@ minor versions may still break APIs.
 
 ### Changed
 
+- Rust toolchain 1.92.0 -> 1.95.0 (`rust-toolchain.toml`, toolchain and
+  image Containerfiles, CI and release workflows); workspace `rust-version`
+  is now 1.95. Two new clippy lints fixed in code (`map_unwrap_or`,
+  `duration_suboptimal_units`).
+- `kube` 4.2 -> 5.3 and `k8s-openapi` 0.28 -> 0.29 (still `v1_34`). kube 5.2+
+  carries the fix for RUSTSEC-2026-0600 (openssl-tls connector trusting the
+  default OpenSSL CA store); routeD uses `rustls-tls` and was not exposed.
+  Generated CRDs are unchanged.
+- `clap` 4.6.7 -> 4.6.10.
 - `hyper` 1.12.0 -> 1.13.0.
 
 ## [0.1.4] - 2026-11-29
