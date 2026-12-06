@@ -1,3 +1,6 @@
+# Weekly update PRs. Minor and patch bumps are grouped per ecosystem so they
+# arrive as one PR; major bumps come on their own. Security updates are not
+# grouped and are opened as soon as an advisory lands.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -11,16 +14,22 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      actions:
+        update-types: ["minor", "patch"]
     ignore:
       # The toolchain version in this action must match rust-toolchain.toml
       # (scripts/check-hygiene.sh); bumps are coordinated changes.
-      - dependency-name: "dtolnay/rust-toolchain" 
+      - dependency-name: "dtolnay/rust-toolchain"
   - package-ecosystem: docker
     directory: "/build"
     schedule:
       interval: weekly
+    groups:
+      docker:
+        update-types: ["minor", "patch"]
     ignore:
       # The Rust toolchain is pinned across rust-toolchain.toml, the
       # toolchain Containerfile and CI; bumping it is a coordinated change
       # the hygiene check enforces, not a base-image bump.
-      - dependency-name: "library/rust" 
+      - dependency-name: "library/rust"

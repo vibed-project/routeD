@@ -8,54 +8,82 @@ on:
   push:
     tags: ["v*"]
 
+# Read-only by default; each job below asks for exactly what it needs.
 permissions:
-  contents: write   # create the GitHub release
-  packages: write   # push images and the chart to GHCR
-  id-token: write   # cosign keyless signing
+  contents: read
+
+# One release per tag at a time; never cancel a half-published release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
   IMAGE_BASE: ghcr.io/${{ github.repository_owner }}
 
 jobs:
+  # Gate: nothing is built or published unless the tagged commit is on main,
+  # the tag matches the versions in the tree, and the full CI chain passes.
+  # Branch protection can't enforce this for tag pushes.
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"
+            exit 1
+          fi
+      - name: Tag matches the workspace and chart versions
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "^version = \"$v\"$" Cargo.toml || {
+            echo "::error::tag $GITHUB_REF_NAME does not match workspace version"; exit 1; }
+          have="$(sed -n 's/^version: *//p' charts/routed/Chart.yaml)"
+          app="$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}/\1/p' charts/routed/Chart.yaml)"
+          if [ "$v" != "$have" ] || [ "$v" != "$app" ]; then
+            echo "::error::tag $GITHUB_REF_NAME vs Chart.yaml version $have / appVersion $app"
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@1.92.0
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: cargo-deny@0.22.2
       - name: Full CI gate
         run: make ci CARGO=cargo
-      - name: Tag matches the workspace version
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          grep -q "^version = \"$v\"$" Cargo.toml || {
-            echo "tag $GITHUB_REF_NAME does not match workspace version"; exit 1; }
 
   images:
     needs: gate
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write   # push images to GHCR
+      id-token: write   # cosign keyless signing
     strategy:
       matrix:
         component: [routed, routed-operator]
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sigstore/cosign-installer@v3
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
       - name: Build and push
         id: push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           # Build-record artifacts have corrupted downstream download-artifact
           # steps before; publish only needs the sbom and chart artifacts.
@@ -79,15 +107,16 @@ jobs:
   sbom:
     needs: gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@1.92.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-cyclonedx
         run: cargo install --locked cargo-cyclonedx --version 0.5.7
       - name: Generate SBOMs
         run: make sbom CARGO=cargo
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
           path: sbom/
@@ -95,9 +124,13 @@ jobs:
   chart:
     needs: gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write   # push the chart to GHCR
     steps:
-      - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       - name: Package and push chart (OCI)
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ${{ env.REGISTRY }} \
@@ -105,7 +138,7 @@ jobs:
           helm package charts/routed --version "${GITHUB_REF_NAME#v}" \
             --app-version "${GITHUB_REF_NAME#v}"
           helm push routed-"${GITHUB_REF_NAME#v}".tgz "oci://${IMAGE_BASE}/charts"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chart
           path: routed-*.tgz
@@ -113,9 +146,12 @@ jobs:
   publish:
     needs: [images, sbom, chart]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # create the GitHub release
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: "{sbom,chart}"
           path: dist
@@ -127,7 +163,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           awk "/^## \\[$v\\]/{f=1;next} /^## \\[/{f=0} f" CHANGELOG.md > dist/NOTES.md
           test -s dist/NOTES.md || echo "See CHANGELOG.md." > dist/NOTES.md
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           body_path: dist/NOTES.md
           files: |
