@@ -81,6 +81,10 @@ async fn main() -> anyhow::Result<()> {
     // kube never installs a rustls CryptoProvider itself, and this binary's
     // dependency graph enables more than one; without an explicit choice
     // rustls panics on the first TLS connection to the API server.
+    // rustls 0.23.48 deprecates the ring provider (no post-quantum key
+    // exchange). The workspace builds rustls with ring only; moving to a
+    // post-quantum-capable provider is a separate decision.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     routed_telemetry::init_tracing();
     let cli = Cli::parse();
