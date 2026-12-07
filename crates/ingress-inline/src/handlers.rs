@@ -155,6 +155,64 @@ pub struct Decided {
     pub explain: bool,
 }
 
+/// How much of an oversized request body is read and discarded, after the
+/// limit is hit, so the 413 can reach the client.
+const OVERSIZE_DRAIN_MAX_BYTES: usize = 1024 * 1024;
+/// How long that discard may take before the connection is closed anyway.
+const OVERSIZE_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
+enum BodyReadError {
+    /// The limit was exceeded; carries the unread rest of the body.
+    TooLarge(Body),
+    Unreadable,
+}
+
+/// Buffer at most `limit` bytes of `body`. Never retains more than `limit`.
+async fn collect_limited(mut body: Body, limit: usize) -> Result<axum::body::Bytes, BodyReadError> {
+    use http_body::Body as _;
+    use http_body_util::BodyExt as _;
+    if body.size_hint().lower() > limit as u64 {
+        return Err(BodyReadError::TooLarge(body));
+    }
+    let mut buf = bytes::BytesMut::new();
+    while let Some(frame) = body.frame().await {
+        let Ok(frame) = frame else {
+            return Err(BodyReadError::Unreadable);
+        };
+        if let Ok(data) = frame.into_data() {
+            if buf.len().saturating_add(data.len()) > limit {
+                return Err(BodyReadError::TooLarge(body));
+            }
+            buf.extend_from_slice(&data);
+        }
+    }
+    Ok(buf.freeze())
+}
+
+/// Read and discard the rest of an oversized body, bounded in bytes and time.
+///
+/// If the server answered 413 and then closed the connection while the client
+/// was still sending, the client's next write fails (`EPIPE` / reset) and most
+/// HTTP clients surface that write error instead of the 413 that is already in
+/// their receive buffer. Draining a bounded tail lets ordinary clients finish
+/// the upload and read the 413; anything beyond the bound is cut off and the
+/// connection is closed. Nothing drained is kept or forwarded.
+async fn drain_oversized(mut body: Body) {
+    use http_body_util::BodyExt as _;
+    let drain = async {
+        let mut seen = 0usize;
+        while let Some(Ok(frame)) = body.frame().await {
+            if let Ok(data) = frame.into_data() {
+                seen = seen.saturating_add(data.len());
+                if seen > OVERSIZE_DRAIN_MAX_BYTES {
+                    return;
+                }
+            }
+        }
+    };
+    let _ = tokio::time::timeout(OVERSIZE_DRAIN_TIMEOUT, drain).await;
+}
+
 async fn read_body(
     req: Request,
     limit: usize,
@@ -162,21 +220,20 @@ async fn read_body(
     let (parts, body) = req.into_parts();
     match tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        axum::body::to_bytes(body, limit),
+        collect_limited(body, limit),
     )
     .await
     {
         Ok(Ok(b)) => Ok((parts, b)),
-        Ok(Err(e)) => {
-            if e.into_inner()
-                .downcast_ref::<http_body_util::LengthLimitError>()
-                .is_some()
-            {
-                Err(too_large(limit))
-            } else {
-                Err(bad_request("request body could not be read"))
-            }
+        Ok(Err(BodyReadError::TooLarge(unread))) => {
+            drain_oversized(unread).await;
+            let mut resp = too_large(limit);
+            // The body may not have been read to its end: never reuse the connection.
+            resp.headers_mut()
+                .insert(header::CONNECTION, HeaderValue::from_static("close"));
+            Err(resp)
         }
+        Ok(Err(BodyReadError::Unreadable)) => Err(bad_request("request body could not be read")),
         Err(_) => Err(error_response(
             StatusCode::REQUEST_TIMEOUT,
             "invalid_request_error",

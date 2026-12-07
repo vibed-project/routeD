@@ -708,6 +708,92 @@ async fn chunked_oversized_body_is_rejected() {
         )
         .await;
     assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(resp.headers()[header::CONNECTION], "close");
+    assert!(h.mock.recorded().await.is_empty());
+}
+
+/// The 413 must reach a client that keeps uploading after the limit, whatever
+/// its HTTP stack: a plain socket writes the whole chunked body, then reads.
+#[tokio::test]
+async fn chunked_oversized_413_reaches_a_raw_client() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let cfg = Config {
+        max_body_bytes: 1024,
+        classify_timeout: Duration::from_secs(5),
+        ..Config::default()
+    };
+    let h = harness_with(Arc::new(HeuristicClassifier::default()), cfg, true).await;
+    let mut sock = tokio::net::TcpStream::connect(h.addr).await.unwrap();
+    let head = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nhost: {}\r\ncontent-type: application/json\r\ntransfer-encoding: chunked\r\n\r\n",
+        h.addr
+    );
+    sock.write_all(head.as_bytes()).await.unwrap();
+    let mut chunks = vec![r#"{"model":"auto","messages":[{"role":"user","content":""#.to_owned()];
+    chunks.extend(std::iter::repeat_n("x".repeat(500), 10));
+    chunks.push(r#""}]}"#.to_owned());
+    for c in &chunks {
+        sock.write_all(format!("{:x}\r\n{c}\r\n", c.len()).as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    sock.write_all(b"0\r\n\r\n").await.unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), sock.read_to_end(&mut out))
+        .await
+        .unwrap()
+        .unwrap();
+    let out = String::from_utf8_lossy(&out).to_ascii_lowercase();
+    assert!(out.starts_with("http/1.1 413"), "{out}");
+    assert!(out.contains("connection: close"), "{out}");
+    assert!(out.contains("routed_body_too_large"), "{out}");
+    assert!(h.mock.recorded().await.is_empty());
+}
+
+/// Past the bounded drain the server stops reading and closes: the client may
+/// see the 413 or a write error, but the body is never forwarded upstream.
+#[tokio::test]
+async fn oversized_body_beyond_drain_bound_is_never_forwarded() {
+    let cfg = Config {
+        max_body_bytes: 1024,
+        classify_timeout: Duration::from_secs(5),
+        ..Config::default()
+    };
+    let h = harness_with(Arc::new(HeuristicClassifier::default()), cfg, true).await;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(4);
+    tokio::spawn(async move {
+        let _ = tx
+            .send(Ok(axum::body::Bytes::from(
+                r#"{"model":"auto","messages":[{"role":"user","content":""#,
+            )))
+            .await;
+        // 4 MiB: well past the limit plus the drain bound.
+        for _ in 0..64 {
+            if tx
+                .send(Ok(axum::body::Bytes::from("x".repeat(64 * 1024))))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+        let _ = tx.send(Ok(axum::body::Bytes::from(r#""}]}"#))).await;
+    });
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("http://{}/v1/chat/completions", h.addr))
+        .header("content-type", "application/json")
+        .body(Body::from_stream(
+            tokio_stream::wrappers::ReceiverStream::new(rx),
+        ))
+        .unwrap();
+    let res = tokio::time::timeout(Duration::from_secs(10), h.client.request(req))
+        .await
+        .unwrap();
+    if let Ok(resp) = res {
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
     assert!(h.mock.recorded().await.is_empty());
 }
 
