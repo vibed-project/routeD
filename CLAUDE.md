@@ -26,7 +26,7 @@ gateway (ADR-0001).
 | Hard constraint | A rule that eliminates candidates (never a weight). Evaluated before scoring (ADR-0003). |
 | Hint | An untrusted `X-Routed-*` request header. Can only make a decision more restrictive. |
 
-## Current milestone: post-v0.1.0 maintenance
+## Current milestone: post-v0.1.x maintenance
 
 Done: phase 0 scaffold; phase 1 CRD types (`crates/api`, generated
 `config/crd`), policy compiler, decision engine, heuristic classifier, security
@@ -84,9 +84,15 @@ cosign keyless signing, chart as OCI, checksummed GitHub release), and the
 v0.1.0 cut (workspace + chart version, CHANGELOG section, goldens
 regenerated for the new compiler version).
 
-In scope now: maintenance and the tracked gaps in the threat model (mTLS
-for snapshot distribution, artifact signature verification, credentialed
-OCI registries).
+Done additionally, post-v0.1.0 (see CHANGELOG): the decision API
+`Authenticator` seam (ADR-0020, v0.1.1), mTLS for snapshot distribution
+(ADR-0021, v0.1.2) and cosign verification of `oci://` artifacts
+(ADR-0022, v0.1.3). Later releases are security and dependency updates.
+
+In scope now: maintenance and the remaining gaps in `docs/threat-model.md`
+("Known gaps"): credentialed (private) OCI registries for model artifacts
+and `failurePolicy: Fail` guidance for the admission webhook. Dedicated
+PII / injection detector models stay deferred (ADR-0016).
 
 ## Invariants
 
