@@ -6,6 +6,13 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.5] - 2026-12-12
+
+A security release: upgrade from v0.1.4, whose images and SBOMs carry the
+affected `serde_json`.
+
 ### Security
 
 - `serde_json` 1.0.154 -> 1.0.157:

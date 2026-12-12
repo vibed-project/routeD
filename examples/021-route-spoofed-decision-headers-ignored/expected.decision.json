@@ -48,7 +48,7 @@
   "estimatedCostEUR": 0.00157,
   "estimatedSavingsEUR": 0.0,
   "latencyMs": 0,
-  "snapshotHash": "sha256:e00ccb9c973f2b86674faafca63713faa6170514e56520b230d2493ac2c8788c",
+  "snapshotHash": "sha256:ec9366559bd293d8857066255fc644a3d0c15c8f6fb1626c1780e4189695231d",
   "notes": [
     "ignored header X-Routed-Decision: not an input header",
     "ignored header X-Routed-Outcome: not an input header",
