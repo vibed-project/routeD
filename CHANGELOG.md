@@ -6,6 +6,19 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+### Security
+
+- `serde_json` 1.0.154 -> 1.0.157:
+  - RUSTSEC-2026-0650: a crafted `"$serde_json::private::RawValue"` key
+    bypassed the nesting-depth limit and could overflow the stack while
+    parsing a `Value`. routeD enables the `raw_value` feature and parses
+    untrusted request and feedback bodies into `Value`, so this was reachable
+    from callers; body size limits bound but do not rule it out.
+  - RUSTSEC-2026-0649 (RawValue from a `Map`) and RUSTSEC-2026-0659 (`bool`
+    map keys): routeD uses neither pattern and was not exposed.
+- Yanked `serde` / `serde_core` / `serde_derive` 1.0.229 -> 1.0.230 and
+  `ecdsa` 0.17.0 -> 0.17.1.
+
 ### Fixed
 
 - Inline ingress: a request body over `max_body_bytes` now gets its 413
