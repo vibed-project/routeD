@@ -27,5 +27,5 @@ protox.workspace = true
 workspace = true
 
 [dev-dependencies]
-rcgen = "0.13"
+rcgen = "0.14"
 tokio-stream = { workspace = true, features = ["net"] }
