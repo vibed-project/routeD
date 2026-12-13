@@ -32,6 +32,27 @@ use envoy_types::pb::envoy::service::ext_proc::v3::{
     body_mutation,
 };
 use envoy_types::pb::envoy::r#type::v3::HttpStatus;
+
+/// Build a prost message from envoy-types, which marks its messages
+/// `#[non_exhaustive]` (0.8+): struct literals are not allowed outside the
+/// crate, so this keeps the literal shape and expands to "default, then set
+/// the named fields". `..base` starts from `base` instead of the default.
+macro_rules! msg {
+    (@v $f:ident) => { $f };
+    (@v $f:ident $v:expr) => { $v };
+    ($t:ident { $($f:ident $(: $v:expr)?),* $(,)? }) => {{
+        #[allow(clippy::field_reassign_with_default)]
+        let mut m = <$t>::default();
+        $(m.$f = msg!(@v $f $($v)?);)*
+        m
+    }};
+    ($t:ident { $($f:ident $(: $v:expr)?,)* ..$base:expr }) => {{
+        #[allow(unused_mut)]
+        let mut m: $t = $base;
+        $(m.$f = msg!(@v $f $($v)?);)*
+        m
+    }};
+}
 use routed_decision::{Decision, Outcome};
 use routed_ingress_inline::handlers::{
     ROUTED_PATHS, block_response, decide_bytes, normalize_path, rewrite_body,
@@ -121,17 +142,16 @@ async fn stream_loop(
                 let mutation = decided.as_ref().map(|(d, explain)| {
                     let mut hm = http::HeaderMap::new();
                     decision_headers::apply(&mut hm, d, *explain, state.config.decision_header_max);
-                    HeaderMutation {
+                    msg!(HeaderMutation {
                         set_headers: to_set_headers(&hm),
                         remove_headers: Vec::new(),
-                    }
+                    })
                 });
-                plain(Resp::ResponseHeaders(HeadersResponse {
-                    response: Some(CommonResponse {
+                plain(Resp::ResponseHeaders(msg!(HeadersResponse {
+                    response: Some(msg!(CommonResponse {
                         header_mutation: mutation,
-                        ..Default::default()
-                    }),
-                }))
+                    })),
+                })))
             }
             Some(Req::ResponseBody(_)) => plain(Resp::ResponseBody(BodyResponse::default())),
             Some(Req::RequestTrailers(_)) => {
@@ -140,7 +160,9 @@ async fn stream_loop(
             Some(Req::ResponseTrailers(_)) => {
                 plain(Resp::ResponseTrailers(TrailersResponse::default()))
             }
-            None => continue,
+            // No request, or a phase newer than this build's envoy-types (the
+            // oneof is non-exhaustive): nothing to answer.
+            None | Some(_) => continue,
         };
         if tx.send(Ok(response)).await.is_err() {
             return;
@@ -169,22 +191,20 @@ async fn on_request_headers(
     if !routed {
         // Not ours: strip x-routed-* and tell Envoy to skip the remaining
         // phases for this request (needs allow_mode_override: true).
-        let resp = ProcessingResponse {
-            mode_override: Some(ProcessingMode {
+        let resp = msg!(ProcessingResponse {
+            mode_override: Some(msg!(ProcessingMode {
                 request_body_mode: BodySendMode::None as i32,
                 response_header_mode: HeaderSendMode::Skip as i32,
-                ..Default::default()
-            }),
-            ..plain(Resp::RequestHeaders(HeadersResponse {
-                response: Some(CommonResponse {
-                    header_mutation: Some(HeaderMutation {
+            })),
+            ..plain(Resp::RequestHeaders(msg!(HeadersResponse {
+                response: Some(msg!(CommonResponse {
+                    header_mutation: Some(msg!(HeaderMutation {
                         set_headers: Vec::new(),
                         remove_headers: strip,
-                    }),
-                    ..Default::default()
-                }),
-            }))
-        };
+                    })),
+                })),
+            })))
+        });
         return (resp, None, None);
     }
     if h.end_of_stream {
@@ -195,10 +215,9 @@ async fn on_request_headers(
             headers: headers.clone(),
             body: Vec::new(),
         };
-        let body = HttpBody {
+        let body = msg!(HttpBody {
             end_of_stream: true,
-            ..Default::default()
-        };
+        });
         if let Some((resp, dec)) = on_request_body(state, &mut p, &body).await {
             return (resp, None, dec);
         }
@@ -256,20 +275,19 @@ async fn on_request_body(
                     let body_mutation = if d.decision.outcome == Outcome::Route {
                         match rewrite_body(&p.path, &p.body, &d.decision) {
                             Ok(bytes) => {
-                                set_headers.push(HeaderValueOption {
-                                    header: Some(EnvoyHeaderValue {
+                                set_headers.push(msg!(HeaderValueOption {
+                                    header: Some(msg!(EnvoyHeaderValue {
                                         key: "content-length".to_owned(),
                                         value: String::new(),
                                         raw_value: bytes.len().to_string().into_bytes(),
-                                    }),
+                                    })),
                                     append_action: HeaderAppendAction::OverwriteIfExistsOrAdd
                                         as i32,
                                     keep_empty_value: false,
-                                    ..Default::default()
-                                });
-                                Some(BodyMutation {
+                                }));
+                                Some(msg!(BodyMutation {
                                     mutation: Some(body_mutation::Mutation::Body(bytes)),
-                                })
+                                }))
                             }
                             Err(e) => {
                                 let resp = routed_ingress_inline::errors::bad_request(&format!(
@@ -281,16 +299,15 @@ async fn on_request_body(
                     } else {
                         None
                     };
-                    let resp = plain(Resp::RequestBody(BodyResponse {
-                        response: Some(CommonResponse {
-                            header_mutation: Some(HeaderMutation {
+                    let resp = plain(Resp::RequestBody(msg!(BodyResponse {
+                        response: Some(msg!(CommonResponse {
+                            header_mutation: Some(msg!(HeaderMutation {
                                 set_headers,
                                 remove_headers: strip,
-                            }),
+                            })),
                             body_mutation,
-                            ..Default::default()
-                        }),
-                    }));
+                        })),
+                    })));
                     Some((resp, Some((d.decision, d.explain))))
                 }
             }
@@ -299,10 +316,7 @@ async fn on_request_body(
 }
 
 fn plain(r: Resp) -> ProcessingResponse {
-    ProcessingResponse {
-        response: Some(r),
-        ..Default::default()
-    }
+    msg!(ProcessingResponse { response: Some(r) })
 }
 
 /// Inbound `x-routed-*` header names present on the request (ADR-0007: always
@@ -329,18 +343,18 @@ async fn immediate(resp: Response) -> ProcessingResponse {
         .await
         .map(http_body_util::Collected::to_bytes)
         .unwrap_or_default();
-    plain(Resp::ImmediateResponse(ImmediateResponse {
-        status: Some(HttpStatus {
+    plain(Resp::ImmediateResponse(msg!(ImmediateResponse {
+        status: Some(msg!(HttpStatus {
             code: i32::from(status.as_u16()),
-        }),
-        headers: Some(HeaderMutation {
+        })),
+        headers: Some(msg!(HeaderMutation {
             set_headers,
             remove_headers: Vec::new(),
-        }),
+        })),
         body: body.to_vec(),
         grpc_status: None,
         details: "routed_decision".to_owned(),
-    }))
+    })))
 }
 
 /// Envoy `HeaderMap` -> (`:method`, `:path`, http `HeaderMap` without pseudo headers).
@@ -375,15 +389,16 @@ fn split_envoy_headers(h: Option<&EnvoyHeaderMap>) -> (String, String, http::Hea
 /// http `HeaderMap` -> Envoy set-header mutations (overwrite semantics).
 fn to_set_headers(h: &http::HeaderMap) -> Vec<HeaderValueOption> {
     h.iter()
-        .map(|(k, v)| HeaderValueOption {
-            header: Some(EnvoyHeaderValue {
-                key: k.as_str().to_owned(),
-                value: String::new(),
-                raw_value: v.as_bytes().to_vec(),
-            }),
-            append_action: HeaderAppendAction::OverwriteIfExistsOrAdd as i32,
-            keep_empty_value: false,
-            ..Default::default()
+        .map(|(k, v)| {
+            msg!(HeaderValueOption {
+                header: Some(msg!(EnvoyHeaderValue {
+                    key: k.as_str().to_owned(),
+                    value: String::new(),
+                    raw_value: v.as_bytes().to_vec(),
+                })),
+                append_action: HeaderAppendAction::OverwriteIfExistsOrAdd as i32,
+                keep_empty_value: false,
+            })
         })
         .collect()
 }

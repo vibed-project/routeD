@@ -15,6 +15,27 @@ use envoy_types::pb::envoy::service::ext_proc::v3::processing_response::Response
 use envoy_types::pb::envoy::service::ext_proc::v3::{
     HttpBody, HttpHeaders, ProcessingRequest, ProcessingResponse, body_mutation,
 };
+
+/// Build a prost message from envoy-types, which marks its messages
+/// `#[non_exhaustive]` (0.8+): struct literals are not allowed outside the
+/// crate, so this keeps the literal shape and expands to "default, then set
+/// the named fields". `..base` starts from `base` instead of the default.
+macro_rules! msg {
+    (@v $f:ident) => { $f };
+    (@v $f:ident $v:expr) => { $v };
+    ($t:ident { $($f:ident $(: $v:expr)?),* $(,)? }) => {{
+        #[allow(clippy::field_reassign_with_default)]
+        let mut m = <$t>::default();
+        $(m.$f = msg!(@v $f $($v)?);)*
+        m
+    }};
+    ($t:ident { $($f:ident $(: $v:expr)?,)* ..$base:expr }) => {{
+        #[allow(unused_mut)]
+        let mut m: $t = $base;
+        $(m.$f = msg!(@v $f $($v)?);)*
+        m
+    }};
+}
 use routed_classify::HeuristicClassifier;
 use routed_ingress_extproc::{ExtProcService, ExternalProcessorServer};
 use routed_ingress_inline::{AppState, Config};
@@ -64,11 +85,11 @@ async fn spawn_server() -> String {
 }
 
 fn header(key: &str, value: &str) -> HeaderValue {
-    HeaderValue {
+    msg!(HeaderValue {
         key: key.into(),
         value: String::new(),
         raw_value: value.as_bytes().to_vec(),
-    }
+    })
 }
 
 fn request_headers(method: &str, path: &str, extra: &[(&str, &str)]) -> ProcessingRequest {
@@ -80,32 +101,27 @@ fn request_headers(method: &str, path: &str, extra: &[(&str, &str)]) -> Processi
     for (k, v) in extra {
         headers.push(header(k, v));
     }
-    ProcessingRequest {
-        request: Some(Req::RequestHeaders(HttpHeaders {
-            headers: Some(HeaderMap { headers }),
+    msg!(ProcessingRequest {
+        request: Some(Req::RequestHeaders(msg!(HttpHeaders {
+            headers: Some(msg!(HeaderMap { headers })),
             end_of_stream: false,
-            ..Default::default()
-        })),
-        ..Default::default()
-    }
+        }))),
+    })
 }
 
 fn request_body(body: &str) -> ProcessingRequest {
-    ProcessingRequest {
-        request: Some(Req::RequestBody(HttpBody {
+    msg!(ProcessingRequest {
+        request: Some(Req::RequestBody(msg!(HttpBody {
             body: body.as_bytes().to_vec(),
             end_of_stream: true,
-            ..Default::default()
-        })),
-        ..Default::default()
-    }
+        }))),
+    })
 }
 
 fn response_headers() -> ProcessingRequest {
-    ProcessingRequest {
+    msg!(ProcessingRequest {
         request: Some(Req::ResponseHeaders(HttpHeaders::default())),
-        ..Default::default()
-    }
+    })
 }
 
 /// Drive one stream of messages and collect the responses.
