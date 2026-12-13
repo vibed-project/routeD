@@ -340,7 +340,7 @@ pub fn compile(input: &CompileInput) -> Result<(Snapshot, CompileReport), Compil
                 &dname,
                 "spec.rank",
                 format!(
-                    "rank {} is also used by {other}; most-restrictive-wins becomes ambiguous",
+                    "rank {} is also used by {other}; the reported data class becomes ambiguous",
                     s.rank
                 ),
             );
@@ -527,6 +527,20 @@ pub fn compile(input: &CompileInput) -> Result<(Snapshot, CompileReport), Compil
             if let Some(dc) = data_classes.get(dcn) {
                 if let Some(reason) = data_class_violation(&compiled, dc) {
                     report.warn("ModelTier", &tname, "spec.sovereignty.allowedDataClasses", format!("claims data class {dcn:?} but violates its constraints ({reason}); the engine will eliminate it for that class"));
+                }
+            }
+        }
+        // Every applicable class is enforced (ADR-0007), so allowing a class
+        // without the lower-ranked ones means requests that carry both never
+        // reach this tier. Almost always a gap in the list, so say so.
+        for dcn in &compiled.allowed_data_classes {
+            let Some(allowed) = data_classes.get(dcn) else {
+                continue;
+            };
+            for lower in data_classes.values() {
+                if lower.rank < allowed.rank && !compiled.allowed_data_classes.contains(&lower.name)
+                {
+                    report.warn("ModelTier", &tname, "spec.sovereignty.allowedDataClasses", format!("allows data class {dcn:?} but not lower-ranked {:?}; requests that carry both are never routed to this tier", lower.name));
                 }
             }
         }

@@ -31,7 +31,9 @@ spec:
         description: Auto-generated derived type for DataClassSpec via `CustomResource`
         properties:
           spec:
-            description: Spec of a [`DataClass`]. Higher `rank` is more sensitive; most restrictive wins.
+            description: |-
+              Spec of a [`DataClass`]. Higher `rank` is more sensitive. Every class that
+              applies to a request is enforced; the most restrictive is reported.
             properties:
               constraints:
                 default:

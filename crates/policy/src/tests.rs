@@ -136,6 +136,34 @@ fn tier_claiming_a_class_it_violates_warns() {
 }
 
 #[test]
+fn tier_allowing_a_class_but_not_a_lower_one_warns() {
+    let mut input = sample_input();
+    // eu-large allows public and personal: no gap, no warning.
+    let (_, report) = compile(&input).unwrap();
+    assert!(
+        !report
+            .warnings()
+            .any(|d| d.message.contains("lower-ranked")),
+        "{report}"
+    );
+    // Dropping public leaves personal without the lower-ranked public.
+    input.tiers[0]
+        .spec
+        .sovereignty
+        .allowed_data_classes
+        .retain(|c| c != "public");
+    let (_, report) = compile(&input).unwrap();
+    assert!(
+        report
+            .warnings()
+            .any(|d| d.field == "spec.sovereignty.allowedDataClasses"
+                && d.message
+                    .contains(r#"allows data class "personal" but not lower-ranked "public""#)),
+        "{report}"
+    );
+}
+
+#[test]
 fn unknown_include_is_error_and_selector_filters() {
     let mut input = sample_input();
     input.policies[0].spec.candidates.include = vec!["nope".into()];
