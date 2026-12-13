@@ -92,8 +92,8 @@ Private-registry credentials for `oci://` artifacts
 (`ROUTED_REGISTRY_AUTH_FILE`, ADR-0023) and the chart's
 `extraVolumeMounts` followed.
 
-In scope now: maintenance and the remaining gaps in `docs/threat-model.md`
-("Known gaps"): `failurePolicy: Fail` guidance for the admission webhook. Dedicated
+In scope now: maintenance. The threat model's known gaps are closed
+(`failurePolicy: Fail` guidance in `docs/operations.md`, ADR-0023). Dedicated
 PII / injection detector models stay deferred (ADR-0016).
 
 ## Invariants
