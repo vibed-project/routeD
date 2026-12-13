@@ -20,7 +20,7 @@
     }
   ],
   "latencyMs": 0,
-  "snapshotHash": "sha256:8a991935780f4d88dfbe90474a3d85351fa5ee0ec8262d8c039a5c85a5d4a66d",
+  "snapshotHash": "sha256:1b8af2780a58d96fd9128b5e39e11099e20894f1eac2a1f07e6aca74ac62c2fe",
   "reason": "no candidate satisfies the hard constraints and the policy has no fallbackDecision.tier",
   "fallback": true
 }
