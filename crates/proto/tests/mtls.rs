@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::pin::Pin;
 
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
 use routed_proto::snapshot_service_client::SnapshotServiceClient;
 use routed_proto::snapshot_service_server::{SnapshotService, SnapshotServiceServer};
 use routed_proto::{SnapshotChunk, WatchRequest};
@@ -32,23 +32,22 @@ impl SnapshotService for StaticSnapshot {
 }
 
 /// Write a CA plus a signed identity into `dir` (`tls.crt`/`tls.key`/`ca.crt`).
-fn write_identity(dir: &std::path::Path, sans: &[&str], ca: &(rcgen::Certificate, KeyPair)) {
+fn write_identity(dir: &std::path::Path, sans: &[&str], ca: &CertifiedIssuer<'static, KeyPair>) {
     let key = KeyPair::generate().unwrap();
     let params =
         CertificateParams::new(sans.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).unwrap();
-    let cert = params.signed_by(&key, &ca.0, &ca.1).unwrap();
+    let cert = params.signed_by(&key, ca).unwrap();
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("tls.crt"), cert.pem()).unwrap();
     std::fs::write(dir.join("tls.key"), key.serialize_pem()).unwrap();
-    std::fs::write(dir.join("ca.crt"), ca.0.pem()).unwrap();
+    std::fs::write(dir.join("ca.crt"), ca.pem()).unwrap();
 }
 
-fn make_ca() -> (rcgen::Certificate, KeyPair) {
+fn make_ca() -> CertifiedIssuer<'static, KeyPair> {
     let key = KeyPair::generate().unwrap();
     let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let cert = params.self_signed(&key).unwrap();
-    (cert, key)
+    CertifiedIssuer::self_signed(params, key).unwrap()
 }
 
 /// The operator's server path: the handshake runs in
