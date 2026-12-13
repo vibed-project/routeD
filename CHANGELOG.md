@@ -6,6 +6,16 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.8] - 2026-12-13
+
+Certificates now reload without a restart, and `RouterProfile` security
+detectors load dedicated PII and prompt-injection models. Profiles with
+complete detector definitions need an ONNX-enabled router; the old detector
+form without `tokenizerUri` keeps working (with a warning) and stays unused.
+Also fixes builds with the `onnx` feature, broken since 0.1.5.
+
 ### Added
 
 - Certificates reload without a restart (ADR-0026). The operator's snapshot
