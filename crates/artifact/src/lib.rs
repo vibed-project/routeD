@@ -18,6 +18,20 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+/// TLS settings for every ureq agent: the *ring* provider, like the rest of
+/// routeD. ureq's `rustls` feature defaults to aws-lc-rs since 3.6, and two
+/// providers in one process leave rustls without a default (tonic and
+/// kube-client then panic). rustls 0.23.48 deprecates the ring provider (no
+/// post-quantum key exchange); moving to one is a separate decision.
+#[allow(deprecated)]
+pub(crate) fn ureq_tls() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .build()
+}
+
 /// Resolution failure. Every variant is terminal for the given URI.
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
@@ -296,7 +310,12 @@ impl Resolver {
             let path = path.to_owned();
             move |source: std::io::Error| FetchError::Io { path, source }
         };
-        let response = ureq::get(location)
+        let agent = ureq::Agent::config_builder()
+            .tls_config(ureq_tls())
+            .build()
+            .new_agent();
+        let response = agent
+            .get(location)
             .call()
             .map_err(|e| fetch_err(e.to_string()))?;
         let mut body = Vec::new();

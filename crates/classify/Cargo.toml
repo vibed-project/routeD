@@ -21,6 +21,7 @@ thiserror.workspace = true
 tracing.workspace = true
 regex.workspace = true
 ureq.workspace = true
+rustls.workspace = true
 ort = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 routed-artifact = { workspace = true, optional = true }
