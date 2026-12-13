@@ -1,0 +1,27 @@
+{{- if and .Values.operator.enabled .Values.operator.podDisruptionBudget.enabled }}
+{{- $pdb := .Values.operator.podDisruptionBudget }}
+{{- $hasMin := not (kindIs "invalid" $pdb.minAvailable) | and (ne (toString $pdb.minAvailable) "") }}
+{{- $hasMax := not (kindIs "invalid" $pdb.maxUnavailable) | and (ne (toString $pdb.maxUnavailable) "") }}
+{{- if eq $hasMin $hasMax }}
+{{- fail "operator.podDisruptionBudget: set exactly one of minAvailable or maxUnavailable" }}
+{{- end }}
+{{- if and $hasMin (kindIs "float64" $pdb.minAvailable) (ge (int $pdb.minAvailable) (int .Values.operator.replicaCount)) }}
+{{- fail (printf "operator.podDisruptionBudget.minAvailable=%d with operator.replicaCount=%d would block every node drain; raise replicaCount" (int $pdb.minAvailable) (int .Values.operator.replicaCount)) }}
+{{- end }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "routed.operator.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "routed.operator.labels" . | nindent 4 }}
+spec:
+  {{- if $hasMin }}
+  minAvailable: {{ $pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "routed.operator.selectorLabels" . | nindent 6 }}
+{{- end }}

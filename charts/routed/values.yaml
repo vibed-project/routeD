@@ -130,3 +130,19 @@ operator:
     failurePolicy: Ignore
     port: 9443
   resources: {}
+  # PodDisruptionBudget for the operator. Off by default: with one replica a
+  # budget of minAvailable 1 would block every node drain, and the chart
+  # refuses that combination. Turn it on with replicaCount >= 2, in
+  # particular with webhook.failurePolicy=Fail (docs/operations.md).
+  # Set exactly one of minAvailable / maxUnavailable.
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+    maxUnavailable: ""
+  # Scheduling for the operator pods. Spread replicas across nodes when the
+  # webhook gates writes, for example with topologySpreadConstraints on
+  # kubernetes.io/hostname (docs/operations.md).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []

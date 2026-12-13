@@ -33,6 +33,8 @@ helm install routed ./charts/routed --set mode=inline --set upstream=http://lite
 | `operator.leaderElect` | `true` | Leader election for the operator |
 | `operator.watchNamespace` | `""` | Restrict the operator to one namespace |
 | `operator.webhook.enabled` / `operator.webhook.failurePolicy` | `false` / `Ignore` | Validating admission webhook (ADR-0015); `Fail` for hard gating |
+| `operator.podDisruptionBudget.enabled` / `minAvailable` / `maxUnavailable` | `false` / `1` / `""` | PodDisruptionBudget for the operator; set one of the two, and keep `replicaCount` above `minAvailable` |
+| `operator.affinity` / `topologySpreadConstraints` / `nodeSelector` / `tolerations` | empty | Scheduling for the operator pods |
 | `podSecurityContext` / `securityContext` | hardened | Non-root, read-only FS, no capabilities |
 
 The chart uses `apiVersion: v2` and only Helm 3 compatible constructs; it is

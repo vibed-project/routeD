@@ -67,6 +67,8 @@ Values worth knowing:
 | `operator.leaderElect` | `true` | Required for more than one operator replica |
 | `operator.webhook.enabled` | `false` | Serve the validating admission webhook |
 | `operator.webhook.failurePolicy` | `Ignore` | `Fail` for hard admission gating |
+| `operator.podDisruptionBudget.enabled` | `false` | PodDisruptionBudget for the operator (`minAvailable` or `maxUnavailable`); needs `replicaCount >= 2` with `minAvailable: 1` |
+| `operator.affinity`, `operator.topologySpreadConstraints`, `operator.nodeSelector`, `operator.tolerations` | empty | Scheduling for the operator pods |
 | `routing.enabled` | `false` | Operator-less mode: mount routing YAML as a ConfigMap |
 | `feedback.enabled` | `false` | Persist the decision journal and feedback for offline training |
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
@@ -197,28 +199,34 @@ Before switching, make an outage unlikely and short:
 1. Run at least two operator replicas (`operator.replicaCount=2`). Every
    replica serves the webhook, and only leader-gated status writes depend on
    the Lease, so a second replica is a full standby for admission.
-2. Add a PodDisruptionBudget so node drains cannot take all replicas down at
-   once. The chart does not ship one yet:
+2. Turn on the operator's PodDisruptionBudget so node drains cannot take all
+   replicas down at once, and
+3. spread the replicas across nodes so one node failure does not remove
+   both:
 
    ```yaml
-   apiVersion: policy/v1
-   kind: PodDisruptionBudget
-   metadata:
-     name: routed-operator
-     namespace: routed-system
-   spec:
-     minAvailable: 1
-     selector:
-       matchLabels:
-         app.kubernetes.io/name: routed-operator
-         app.kubernetes.io/instance: routed
-         app.kubernetes.io/component: operator
+   operator:
+     replicaCount: 2
+     webhook:
+       enabled: true
+       failurePolicy: Fail
+     podDisruptionBudget:
+       enabled: true
+       minAvailable: 1        # or maxUnavailable: 1, not both
+     topologySpreadConstraints:
+       - maxSkew: 1
+         topologyKey: kubernetes.io/hostname
+         whenUnsatisfiable: DoNotSchedule
+         labelSelector:
+           matchLabels:
+             app.kubernetes.io/name: routed-operator
+             app.kubernetes.io/instance: routed   # your release name
    ```
 
-   The names assume the release is called `routed`; adjust them to match
-   your release.
-3. Spread the replicas across nodes (pod anti-affinity or topology spread
-   constraints) so one node failure does not remove both.
+   The chart refuses a budget that would block every drain (for example
+   `minAvailable: 1` with one replica) and one that sets both
+   `minAvailable` and `maxUnavailable`. `operator.affinity`,
+   `operator.nodeSelector` and `operator.tolerations` are available too.
 4. Order installs. An operator pod turns ready only after its first
    compile, so resources applied in the same step as the operator are
    denied until then. Wait for `kubectl rollout status deploy/routed-operator`
@@ -497,7 +505,7 @@ to the gateway behind the router, as do rate limiting and quotas. See
 | The feedback journal is rotated or shipped | It grows unbounded on an emptyDir |
 | Snapshot hashes match across validate, status and live decisions | Confirms the reviewed configuration is the serving one |
 | CRD write access is treated as production access | Anyone with it controls routing |
-| With webhook `failurePolicy: Fail`: two or more operator replicas and a PodDisruptionBudget | A single operator pod makes every drain a routing-configuration outage |
+| With webhook `failurePolicy: Fail`: two or more operator replicas, `operator.podDisruptionBudget.enabled` and a spread across nodes | A single operator pod makes every drain a routing-configuration outage |
 
 ## Related reading
 

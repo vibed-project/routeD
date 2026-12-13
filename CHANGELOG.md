@@ -6,7 +6,16 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Chart: `operator.podDisruptionBudget` (off by default; `minAvailable` or
+  `maxUnavailable`). The chart refuses a budget that would block every node
+  drain, such as `minAvailable: 1` with one replica, and one that sets both
+  fields.
+- Chart: `operator.affinity`, `operator.topologySpreadConstraints`,
+  `operator.nodeSelector` and `operator.tolerations`. The operator pods could
+  not be spread across nodes through chart values before, which the
+  `failurePolicy: Fail` guidance asks for.
 
 ## [0.1.6] - 2026-12-13
 
