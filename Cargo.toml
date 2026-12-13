@@ -68,7 +68,7 @@ tonic-prost = "0.14"
 tonic-prost-build = "0.14"
 protox = "0.10"
 # --- Phase 5: Envoy ext_proc (pre-generated tonic bindings for the envoy protos) ---
-envoy-types = "0.7"
+envoy-types = "0.8"
 # --- cosign artifact signature verification (ADR-0022) ---
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "std"] }
 base64ct = { version = "1", features = ["alloc"] }
