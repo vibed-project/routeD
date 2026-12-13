@@ -25,6 +25,24 @@ pub use http::HttpClassifier;
 pub use onnx::OnnxClassifier;
 pub use stub::StubClassifier;
 
+/// The process-wide ONNX Runtime environment. ort 2.0.0-rc.15 allows one
+/// per process and needs it to build every session.
+#[cfg(feature = "onnx")]
+static ORT_ENV: std::sync::LazyLock<Result<ort::environment::Environment, String>> =
+    std::sync::LazyLock::new(|| {
+        ort::init()
+            .with_name("routed")
+            .build()
+            .map_err(|e| e.to_string())
+    });
+
+/// A session builder on the shared environment.
+#[cfg(feature = "onnx")]
+pub(crate) fn session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
+    let env = ORT_ENV.as_ref().map_err(Clone::clone)?;
+    ort::session::Session::builder(env).map_err(|e| e.to_string())
+}
+
 /// Text selected for classification: the last user message, a truncated
 /// system prompt, and any tool outputs (the main injection vector).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

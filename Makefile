@@ -45,6 +45,9 @@ ORT_VERSION := 1.28.0
 ORT_ARCH := $(shell uname -m | sed -e 's/^arm64$$/aarch64/' -e 's/^x86_64$$/x64/')
 ORT_DIR := .cache/onnxruntime/onnxruntime-linux-$(ORT_ARCH)-$(ORT_VERSION)
 ORT_SO := $(ORT_DIR)/lib/libonnxruntime.so
+# Where the repository is mounted for cargo: /src inside the toolchain
+# container, the checkout itself with CARGO=cargo (CI: ORT_ROOT=$$PWD).
+ORT_ROOT ?= /src
 
 $(ORT_SO):
 	mkdir -p .cache/onnxruntime
@@ -54,8 +57,8 @@ $(ORT_SO):
 	rm -f .cache/onnxruntime/ort.tgz
 
 onnx: $(ORT_SO)
-	ORT_DYLIB_PATH=/src/$(ORT_DIR)/lib/libonnxruntime.so $(CARGO) clippy -p routed-classify --features onnx --all-targets --locked -- -D warnings
-	ORT_DYLIB_PATH=/src/$(ORT_DIR)/lib/libonnxruntime.so $(CARGO) test -p routed-classify --features onnx --locked
+	ORT_DYLIB_PATH=$(ORT_ROOT)/$(ORT_SO) $(CARGO) clippy -p routed-classify --features onnx --all-targets --locked -- -D warnings
+	ORT_DYLIB_PATH=$(ORT_ROOT)/$(ORT_SO) $(CARGO) test -p routed-classify --features onnx --locked
 
 ## SBOM (CycloneDX, one per binary crate; ADR-0019)
 sbom:

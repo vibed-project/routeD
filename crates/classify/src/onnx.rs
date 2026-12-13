@@ -50,9 +50,9 @@ impl OnnxClassifier {
         let unavailable = |what: &str, e: String| {
             ClassifyError::Unavailable(format!("onnx classifier: {what}: {e}"))
         };
-        let session = Session::builder()
-            .and_then(|mut b| b.commit_from_file(model))
-            .map_err(|e| unavailable("model", e.to_string()))?;
+        let session = crate::session_builder()
+            .and_then(|mut b| b.commit_from_file(model).map_err(|e| e.to_string()))
+            .map_err(|e| unavailable("model", e))?;
         if !session.outputs().iter().any(|o| o.name() == RISK_HEAD) {
             return Err(ClassifyError::Unavailable(format!(
                 "onnx classifier: model has no `{RISK_HEAD}` output (ADR-0016)"
@@ -231,8 +231,8 @@ impl OnnxQualityPredictor {
     /// `ClassifyError::Unavailable` when the model fails to load or lacks a
     /// `quality` output.
     pub fn load(model: &Path, task_labels: Vec<String>) -> Result<Self, ClassifyError> {
-        let session = Session::builder()
-            .and_then(|mut b| b.commit_from_file(model))
+        let session = crate::session_builder()
+            .and_then(|mut b| b.commit_from_file(model).map_err(|e| e.to_string()))
             .map_err(|e| ClassifyError::Unavailable(format!("learned router: model: {e}")))?;
         if !session.outputs().iter().any(|o| o.name() == "quality") {
             return Err(ClassifyError::Unavailable(
