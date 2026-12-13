@@ -5,7 +5,7 @@ Installs the routeD semantic router (and optionally the operator).
 From the published OCI chart:
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.6 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.7 \
   --set mode=inline --set upstream=http://litellm:4000
 ```
 
