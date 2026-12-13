@@ -359,12 +359,40 @@ pub struct CompiledProfile {
     pub learned_router_uri: Option<String>,
     /// Calibration: quality floor (string key) to probability cut.
     pub calibration: BTreeMap<String, f64>,
-    /// PII detector artifact.
+    /// PII detector artifact as written in the profile (informational; the
+    /// router loads [`Self::pii_detector`]).
     pub pii_detector_uri: Option<String>,
-    /// Injection detector artifact.
+    /// Injection detector artifact as written in the profile (informational;
+    /// the router loads [`Self::injection_detector`]).
     pub injection_detector_uri: Option<String>,
+    /// The PII detector model to load (ADR-0027); absent unless fully
+    /// configured, so snapshots without detectors keep their hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pii_detector: Option<CompiledDetector>,
+    /// The injection detector model to load (ADR-0027).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub injection_detector: Option<CompiledDetector>,
     /// Output tokens assumed when the request does not set `max_tokens`.
     pub default_output_tokens: u64,
+}
+
+/// A detector model the router loads (ADR-0027).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompiledDetector {
+    /// Model artifact.
+    pub uri: String,
+    /// Tokenizer artifact.
+    pub tokenizer_uri: String,
+    /// Output classes in index order, as written in the profile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// PII only: the entity (or `None` for outside) of each class, resolved
+    /// by the compiler from `labels`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub label_entities: Vec<Option<PiiEntity>>,
+    /// Window size in tokens.
+    pub max_sequence_length: u32,
 }
 
 /// Hot-swappable holder for the current snapshot.

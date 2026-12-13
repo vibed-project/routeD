@@ -9,10 +9,13 @@
 //! `onnx` cargo feature (phase 4); `type: http` arrives with the ingress work.
 
 pub mod conformance;
+pub mod detect;
 pub mod heuristic;
 pub mod http;
 #[cfg(feature = "onnx")]
 pub mod onnx;
+#[cfg(feature = "onnx")]
+pub mod onnx_detect;
 pub mod router_features;
 pub mod stub;
 
@@ -41,6 +44,18 @@ static ORT_ENV: std::sync::LazyLock<Result<ort::environment::Environment, String
 pub(crate) fn session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
     let env = ORT_ENV.as_ref().map_err(Clone::clone)?;
     ort::session::Session::builder(env).map_err(|e| e.to_string())
+}
+
+/// Cut `s` to at most `max` bytes on a character boundary.
+pub(crate) fn truncate(s: &str, max: usize) -> &str {
+    if s.len() <= max {
+        return s;
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// Text selected for classification: the last user message, a truncated
@@ -124,11 +139,61 @@ pub fn predictor_from_profile(
     }
 }
 
-/// Build the classifier configured by a profile (heuristic when absent).
+/// Build the classifier configured by a profile (heuristic when absent),
+/// wrapped with the profile's detector models when it configures any
+/// (ADR-0027).
 ///
 /// # Errors
-/// `Unavailable` for implementation types not compiled into this binary.
+/// `Unavailable` for implementation types not compiled into this binary, or
+/// artifacts that do not resolve or load.
 pub fn from_profile(
+    profile: Option<&CompiledProfile>,
+) -> Result<Box<dyn Classifier>, ClassifyError> {
+    let classifier = classifier_from_profile(profile)?;
+    let Some(p) = profile.filter(|p| p.pii_detector.is_some() || p.injection_detector.is_some())
+    else {
+        return Ok(classifier);
+    };
+    #[cfg(not(feature = "onnx"))]
+    {
+        let _ = (p, classifier);
+        Err(ClassifyError::Unavailable(
+            "security detector models need ONNX support (feature `onnx`) in this build".into(),
+        ))
+    }
+    #[cfg(feature = "onnx")]
+    {
+        let resolver = routed_artifact::Resolver::from_env();
+        let resolve = |uri: &str| {
+            resolver
+                .resolve(uri)
+                .map_err(|e| ClassifyError::Unavailable(e.to_string()))
+        };
+        let pii: Option<Box<dyn detect::PiiDetector>> = match &p.pii_detector {
+            Some(d) => Some(Box::new(onnx_detect::OnnxPiiDetector::load(
+                &resolve(&d.uri)?,
+                &resolve(&d.tokenizer_uri)?,
+                d.label_entities.clone(),
+                d.max_sequence_length,
+            )?)),
+            None => None,
+        };
+        let injection: Option<Box<dyn detect::InjectionDetector>> = match &p.injection_detector {
+            Some(d) => Some(Box::new(onnx_detect::OnnxInjectionDetector::load(
+                &resolve(&d.uri)?,
+                &resolve(&d.tokenizer_uri)?,
+                &d.labels,
+                d.max_sequence_length,
+            )?)),
+            None => None,
+        };
+        Ok(Box::new(detect::DetectingClassifier::new(
+            classifier, pii, injection,
+        )))
+    }
+}
+
+fn classifier_from_profile(
     profile: Option<&CompiledProfile>,
 ) -> Result<Box<dyn Classifier>, ClassifyError> {
     match profile.map_or(ArtifactType::Heuristic, |p| p.classifier_type) {

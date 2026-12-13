@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use super::*;
 use crate::load::{into_input, parse_documents};
+use routed_snapshot::PiiEntity;
 
 const SAMPLE: &str = r#"
 apiVersion: routed.io/v1alpha1
@@ -296,4 +297,127 @@ fn syntax_errors_duplicate_keys_and_alias_bombs_are_rejected() {
         writeln!(bomb, "{cur}: &{cur} [{refs}]").unwrap();
     }
     assert!(parse_documents(&bomb).is_err());
+}
+
+/// Compile the sample with `security` replaced (YAML flow mapping).
+fn with_security(security: &str) -> (Option<Snapshot>, CompileReport) {
+    let text = SAMPLE.replace(
+        "  costModel: { fxToEUR: { USD: 0.9 } }",
+        &format!("  costModel: {{ fxToEUR: {{ USD: 0.9 }} }}\n  security: {security}"),
+    );
+    let input = into_input(parse_documents(&text).unwrap());
+    match compile(&input) {
+        Ok((snap, report)) => (Some(snap), report),
+        Err(CompileError(report)) => (None, report),
+    }
+}
+
+fn detector_fields(report: &CompileReport, level: Level) -> Vec<String> {
+    report
+        .diags
+        .iter()
+        .filter(|d| d.level == level && d.field.starts_with("spec.security"))
+        .map(|d| d.field.clone())
+        .collect()
+}
+
+#[test]
+fn complete_detectors_compile_into_the_snapshot() {
+    let (snap, report) = with_security(
+        "{ piiDetector: { type: onnx, uri: 'file:///m/pii.onnx', tokenizerUri: 'file:///m/tok.json', labels: [O, B-PER=PERSON, I-PER=PERSON, B-EMAIL, B-ORG=O] }, \
+           injectionDetector: { uri: 'file:///m/inj.onnx', tokenizerUri: 'file:///m/tok.json', labels: [SAFE, injection], maxSequenceLength: 256 } }",
+    );
+    let snap = snap.unwrap();
+    assert!(
+        detector_fields(&report, Level::Warning).is_empty(),
+        "{report}"
+    );
+    let p = &snap.core.profiles["default"];
+    let pii = p.pii_detector.as_ref().unwrap();
+    assert_eq!(
+        pii.label_entities,
+        [
+            None,
+            Some(PiiEntity::Person),
+            Some(PiiEntity::Person),
+            Some(PiiEntity::Email),
+            None
+        ]
+    );
+    assert_eq!(pii.max_sequence_length, 512);
+    let inj = p.injection_detector.as_ref().unwrap();
+    assert_eq!(inj.max_sequence_length, 256);
+    assert!(inj.label_entities.is_empty());
+}
+
+#[test]
+fn incomplete_or_unsupported_detectors_warn_and_stay_unloaded() {
+    // The pre-ADR-0027 form (no tokenizer) keeps compiling, unused.
+    let (snap, report) = with_security(
+        "{ piiDetector: { type: onnx, uri: 'oci://x/pii:0.1.0' }, injectionDetector: { type: http, uri: 'https://x' } }",
+    );
+    let snap = snap.unwrap();
+    let p = &snap.core.profiles["default"];
+    assert!(p.pii_detector.is_none() && p.injection_detector.is_none());
+    assert_eq!(
+        detector_fields(&report, Level::Warning),
+        [
+            "spec.security.piiDetector.tokenizerUri",
+            "spec.security.injectionDetector.type"
+        ]
+    );
+    // Heuristic detectors add nothing and say nothing.
+    let (_, report) = with_security("{ piiDetector: { type: heuristic } }");
+    assert!(detector_fields(&report, Level::Warning).is_empty());
+}
+
+#[test]
+fn detector_label_errors() {
+    let tok = "uri: 'file:///m.onnx', tokenizerUri: 'file:///t.json'";
+    for (security, field) in [
+        // A model class nobody mapped.
+        (
+            format!("{{ piiDetector: {{ {tok}, labels: [O, B-PER] }} }}"),
+            "spec.security.piiDetector.labels[1]",
+        ),
+        // No labels at all for a token classifier.
+        (
+            format!("{{ piiDetector: {{ {tok} }} }}"),
+            "spec.security.piiDetector.labels",
+        ),
+        // Only outside classes: could never find anything.
+        (
+            format!("{{ piiDetector: {{ {tok}, labels: [O, B-ORG=O] }} }}"),
+            "spec.security.piiDetector.labels",
+        ),
+        // Logits without a class to read the score from.
+        (
+            format!("{{ injectionDetector: {{ {tok}, labels: [SAFE, UNSAFE] }} }}"),
+            "spec.security.injectionDetector.labels",
+        ),
+        (
+            format!("{{ injectionDetector: {{ {tok}, maxSequenceLength: 4 }} }}"),
+            "spec.security.injectionDetector.maxSequenceLength",
+        ),
+    ] {
+        let (snap, report) = with_security(&security);
+        assert!(snap.is_none(), "{security} must not compile");
+        assert_eq!(
+            detector_fields(&report, Level::Error),
+            [field],
+            "{security}"
+        );
+    }
+}
+
+#[test]
+fn snapshots_without_detectors_keep_their_hash() {
+    // The new snapshot fields are skipped when empty, so existing goldens
+    // and deployed snapshot hashes do not change.
+    let (snap, _) = compile(&sample_input()).unwrap();
+    let json = serde_json::to_string(&snap).unwrap();
+    assert!(
+        !json.contains("piiDetector\"") && !json.contains("injectionDetector\""),
+        "{json}"
+    );
 }

@@ -16,6 +16,22 @@ minor versions may still break APIs.
   mounted Secret. A rotation that cannot be loaded keeps the previous
   certificates and logs a warning. Established connections keep their
   session.
+- Dedicated PII and prompt-injection detector models (ADR-0027).
+  `RouterProfile.spec.security.piiDetector` (token classification) and
+  `injectionDetector` (sequence classification) now load ONNX models in the
+  Hugging Face export convention, with new `tokenizerUri`, `labels` and
+  `maxSequenceLength` fields. They wrap whichever classifier the profile
+  uses and can only add findings: entities merge with the heuristic ones and
+  the risk score is the maximum. PII labels map model classes to routeD
+  entities (`B-PER=PERSON`). Long texts are scanned in windows. Needs the
+  `onnx` feature, like ONNX classifiers.
+
+### Changed
+
+- A detector written in the old form (`type: onnx` and `uri` without
+  `tokenizerUri`), which was accepted and ignored, now compiles with a
+  warning and stays ignored; complete detectors are loaded, and a router
+  without the `onnx` feature then refuses readiness.
 
 ### Fixed
 
