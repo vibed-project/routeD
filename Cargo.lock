@@ -3351,12 +3351,15 @@ dependencies = [
  "prost",
  "protox",
  "rcgen",
+ "rustls",
  "thiserror",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "tracing",
 ]
 
 [[package]]

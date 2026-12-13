@@ -6,7 +6,23 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Certificates reload without a restart (ADR-0026). The operator's snapshot
+  gRPC server and admission webhook re-read their TLS directory for new
+  connections when the files change (checked at most every 5 seconds), and
+  the router re-reads its client certificates on every reconnect, so
+  cert-manager renewals and CA rotations apply once the kubelet updates the
+  mounted Secret. A rotation that cannot be loaded keeps the previous
+  certificates and logs a warning. Established connections keep their
+  session.
+
+### Fixed
+
+- Webhook certificate rotation as documented (delete the Secret, then
+  `helm upgrade`) left the operator serving the old certificate against the
+  new `caBundle` until the pod was restarted; it now heals once the Secret
+  is updated.
 
 ## [0.1.7] - 2026-12-13
 

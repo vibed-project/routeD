@@ -133,12 +133,36 @@ impl CompiledFileSource {
     }
 }
 
+/// Where the gRPC client reads its mTLS material (ADR-0021).
+#[derive(Clone, Debug)]
+pub struct ClientTls {
+    /// Directory with `tls.crt`, `tls.key` and `ca.crt`.
+    pub dir: std::path::PathBuf,
+    /// Name to check the server certificate against, if not the dial host.
+    pub domain: Option<String>,
+}
+
+impl ClientTls {
+    /// Read the directory into a tonic configuration. Called on every
+    /// (re)connect, so rotated certificates apply without a restart
+    /// (ADR-0026).
+    ///
+    /// # Errors
+    /// When a PEM file cannot be read.
+    pub fn load(&self) -> anyhow::Result<tonic::transport::ClientTlsConfig> {
+        Ok(routed_proto::tls::client_mtls(
+            &self.dir,
+            self.domain.as_deref(),
+        )?)
+    }
+}
+
 /// The operator's `SnapshotService` gRPC `Watch` stream: the primary
 /// distribution path (ADR-0014). Reconnects with a fixed backoff on any
 /// stream error or end; never gives up.
 pub struct GrpcSource {
     addr: String,
-    tls: Option<tonic::transport::ClientTlsConfig>,
+    tls: Option<ClientTls>,
 }
 
 impl GrpcSource {
@@ -146,7 +170,7 @@ impl GrpcSource {
     /// With `tls` set the connection is mutual TLS (ADR-0021); the address
     /// scheme should then be `https://`.
     #[must_use]
-    pub fn new(addr: String, tls: Option<tonic::transport::ClientTlsConfig>) -> Self {
+    pub fn new(addr: String, tls: Option<ClientTls>) -> Self {
         Self { addr, tls }
     }
 
@@ -165,7 +189,7 @@ impl GrpcSource {
 
         let mut endpoint = tonic::transport::Channel::from_shared(self.addr.clone())?;
         if let Some(tls) = &self.tls {
-            endpoint = endpoint.tls_config(tls.clone())?;
+            endpoint = endpoint.tls_config(tls.load()?)?;
         }
         let mut client = routed_proto::snapshot_service_client::SnapshotServiceClient::new(
             endpoint.connect().await?,
