@@ -170,6 +170,75 @@ must not lock anyone out of editing the very resources that would fix it. Set
 `operator.webhook.failurePolicy=Fail` for hard gating, accepting that a webhook
 outage becomes a CRD write outage.
 
+### Running with `failurePolicy: Fail`
+
+Choose `Fail` when an invalid routing resource must never be stored, for
+example when a change pipeline treats a successful `kubectl apply` as proof
+the configuration compiles. Keep `Ignore` when routing changes are part of
+incident response, since that is exactly when a webhook outage hurts most.
+
+What `Fail` changes, and what it does not:
+
+- The API server rejects a write when it cannot get an answer from the
+  webhook: no ready operator endpoint, a TLS error, or no response within the
+  5 second `timeoutSeconds`.
+- It does not make the webhook itself stricter. When the operator cannot
+  list cluster state it still admits the write and logs a warning, and the
+  status conditions catch a bad object afterwards.
+- The blast radius is the four routed.io kinds, on `CREATE` and `UPDATE`
+  only. Other cluster objects are unaffected, and `DELETE` of routed
+  resources keeps working during an outage.
+- Routing is unaffected. Routers keep serving their last snapshot; only
+  configuration changes stop.
+
+Before switching, make an outage unlikely and short:
+
+1. Run at least two operator replicas (`operator.replicaCount=2`). Every
+   replica serves the webhook, and only leader-gated status writes depend on
+   the Lease, so a second replica is a full standby for admission.
+2. Add a PodDisruptionBudget so node drains cannot take all replicas down at
+   once. The chart does not ship one yet:
+
+   ```yaml
+   apiVersion: policy/v1
+   kind: PodDisruptionBudget
+   metadata:
+     name: routed-operator
+     namespace: routed-system
+   spec:
+     minAvailable: 1
+     selector:
+       matchLabels:
+         app.kubernetes.io/name: routed-operator
+         app.kubernetes.io/instance: routed
+         app.kubernetes.io/component: operator
+   ```
+
+   The names assume the release is called `routed`; adjust them to match
+   your release.
+3. Spread the replicas across nodes (pod anti-affinity or topology spread
+   constraints) so one node failure does not remove both.
+4. Order installs. An operator pod turns ready only after its first
+   compile, so resources applied in the same step as the operator are
+   denied until then. Wait for `kubectl rollout status deploy/routed-operator`
+   (or use sync waves in Argo CD) before applying routing resources.
+5. Alert on operator availability, not only on routing metrics: a webhook
+   outage under `Fail` shows up as failed `kubectl apply` and stalled GitOps
+   syncs, not as routing errors.
+
+Break glass. If the webhook is down and a routing change cannot wait, switch
+the configuration back to fail-open:
+
+```bash
+kubectl patch validatingwebhookconfiguration routed-operator --type=json \
+  -p '[{"op":"replace","path":"/webhooks/0/failurePolicy","value":"Ignore"}]'
+```
+
+The configuration is named after the operator (`<release>-operator`). This
+needs write access to `validatingwebhookconfigurations`, which should be
+limited to cluster administrators. The next `helm upgrade` restores the
+configured value, so fix the operator, then upgrade to return to `Fail`.
+
 The chart generates a self-signed certificate on first install, stores it in a
 `kubernetes.io/tls` Secret and reuses it on upgrade so the `caBundle` and the
 served certificate cannot drift apart. Rotation is manual: delete the Secret
@@ -357,6 +426,7 @@ to the gateway behind the router, as do rate limiting and quotas. See
 | The feedback journal is rotated or shipped | It grows unbounded on an emptyDir |
 | Snapshot hashes match across validate, status and live decisions | Confirms the reviewed configuration is the serving one |
 | CRD write access is treated as production access | Anyone with it controls routing |
+| With webhook `failurePolicy: Fail`: two or more operator replicas and a PodDisruptionBudget | A single operator pod makes every drain a routing-configuration outage |
 
 ## Related reading
 

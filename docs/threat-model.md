@@ -139,6 +139,4 @@ for volumetric attacks.
 
 ## Known gaps (tracked, post-v0.1.0)
 
-- Webhook `failurePolicy: Fail` guidance for installations that want hard
-  admission gating (default stays Ignore, ADR-0015).
 - Credentialed (private) OCI registries for model artifacts.

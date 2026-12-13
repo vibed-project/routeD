@@ -6,7 +6,11 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- `docs/operations.md`: guidance for running the admission webhook with
+  `failurePolicy: Fail` (what it gates, replicas and a PodDisruptionBudget,
+  install ordering, break glass). Closes that known gap in the threat model.
 
 ## [0.1.5] - 2026-12-12
 
