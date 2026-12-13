@@ -8,6 +8,18 @@ minor versions may still break APIs.
 
 ### Added
 
+- Private registries for `oci://` model artifacts (ADR-0023):
+  `ROUTED_REGISTRY_AUTH_FILE` points at a Docker config JSON (for example a
+  mounted `kubernetes.io/dockerconfigjson` Secret). Credentials are matched by
+  registry host and answer Bearer (token request) or Basic challenges. The
+  file is read on every pull, so rotated Secrets apply without a restart. A
+  set but broken file fails every `oci://` pull. Credentials only travel over
+  HTTPS (loopback excepted), are never forwarded on redirects, and never
+  appear in logs or errors. Credential helpers are not run. Closes the last
+  artifact gap in the threat model.
+- Chart: `extraVolumeMounts` for the router container, so volumes from
+  `extraVolumes` (a writable model cache, the cosign key, registry
+  credentials) can be mounted.
 - `docs/operations.md`: guidance for running the admission webhook with
   `failurePolicy: Fail` (what it gates, replicas and a PodDisruptionBudget,
   install ordering, break glass). Closes that known gap in the threat model.

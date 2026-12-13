@@ -6,8 +6,12 @@
 //! manifest names. Tags are never accepted. Multi-layer images are rejected:
 //! a routeD model artifact is a single-layer OCI artifact.
 //!
-//! Auth: anonymous, with the standard `WWW-Authenticate: Bearer` token flow
-//! on 401 (anonymous token request; covers public GHCR / Docker Hub).
+//! Auth: on 401 the registry's `WWW-Authenticate` challenge is answered:
+//! Bearer via a token request, Basic directly. Credentials come from the
+//! `ROUTED_REGISTRY_AUTH_FILE` Docker config when it has an entry for the
+//! host (ADR-0023); otherwise the token request is anonymous, which covers
+//! public GHCR / Docker Hub. Credentials are never sent over plain HTTP
+//! except to loopback, and never forwarded on redirects.
 //! Transport is HTTPS except for localhost registries (tests, kind).
 
 use std::io::Read as _;
@@ -15,6 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+use crate::auth::Credentials;
 use crate::{FetchError, MAX_ARTIFACT_BYTES};
 
 const MANIFEST_ACCEPT: &str = "application/vnd.oci.image.manifest.v1+json, \
@@ -23,7 +28,14 @@ const MANIFEST_ACCEPT: &str = "application/vnd.oci.image.manifest.v1+json, \
 /// `registry/repository` split out of an `oci://` location.
 struct Reference {
     base: String,
+    /// `host[:port]`, the key registry credentials are looked up by.
+    host: String,
     repository: String,
+}
+
+/// Loopback registries are the only ones reached over plain HTTP (ADR-0019).
+fn is_loopback(host: &str) -> bool {
+    host.starts_with("localhost") || host.starts_with("127.0.0.1") || host.starts_with("[::1]")
 }
 
 fn parse_location(uri: &str, location: &str) -> Result<Reference, FetchError> {
@@ -38,69 +50,123 @@ fn parse_location(uri: &str, location: &str) -> Result<Reference, FetchError> {
             reason: "empty repository".to_owned(),
         });
     }
-    let plain =
-        host.starts_with("localhost") || host.starts_with("127.0.0.1") || host.starts_with("[::1]");
-    let scheme = if plain { "http" } else { "https" };
+    let scheme = if is_loopback(host) { "http" } else { "https" };
     Ok(Reference {
         base: format!("{scheme}://{host}"),
+        host: host.to_owned(),
         repository: repository.to_owned(),
     })
 }
 
-/// GET with optional bearer token; on 401, run the token dance once.
-fn get(
-    uri: &str,
-    url: &str,
-    accept: &str,
-    token: &mut Option<String>,
-) -> Result<Vec<u8>, FetchError> {
+/// Per-pull HTTP and authentication state (ADR-0023).
+struct Session {
+    agent: ureq::Agent,
+    /// Registry host, for diagnostics only.
+    host: String,
+    creds: Option<Credentials>,
+    /// `Authorization` header value once a challenge has been answered.
+    authorization: Option<String>,
+}
+
+impl Session {
+    fn new(host: &str, creds: Option<Credentials>) -> Self {
+        let agent = ureq::Agent::config_builder()
+            // Status codes are handled here, so the 401 challenge is readable.
+            .http_status_as_error(false)
+            // Never forward credentials or tokens on redirects (blob
+            // downloads commonly redirect to object storage).
+            .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+            .build()
+            .new_agent();
+        Self {
+            agent,
+            host: host.to_owned(),
+            creds,
+            authorization: None,
+        }
+    }
+}
+
+/// GET with the session's authorization; on the first 401, answer the
+/// registry's challenge and retry once.
+fn get(uri: &str, url: &str, accept: &str, session: &mut Session) -> Result<Vec<u8>, FetchError> {
     let fetch_err = |reason: String| FetchError::Fetch {
         uri: uri.to_owned(),
         reason,
     };
     for attempt in 0..2 {
-        let mut req = ureq::get(url).header("accept", accept);
-        if let Some(t) = token.as_deref() {
-            req = req.header("authorization", &format!("Bearer {t}"));
+        let mut req = session.agent.get(url).header("accept", accept);
+        if let Some(a) = session.authorization.as_deref() {
+            req = req.header("authorization", a);
         }
-        match req.call() {
-            Ok(response) => {
-                let mut body = Vec::new();
-                response
-                    .into_body()
-                    .into_reader()
-                    .take(MAX_ARTIFACT_BYTES)
-                    .read_to_end(&mut body)
-                    .map_err(|e| fetch_err(e.to_string()))?;
-                return Ok(body);
-            }
-            Err(ureq::Error::StatusCode(401)) if attempt == 0 && token.is_none() => {
-                // ureq surfaces the status but not the response headers here;
-                // re-issue the request without erroring on status to read
-                // WWW-Authenticate.
-                let response = ureq::get(url)
-                    .header("accept", accept)
-                    .config()
-                    .http_status_as_error(false)
-                    .build()
-                    .call()
-                    .map_err(|e| fetch_err(e.to_string()))?;
-                let challenge = response
-                    .headers()
-                    .get("www-authenticate")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or_default()
-                    .to_owned();
-                *token = Some(anonymous_token(uri, &challenge)?);
-            }
-            Err(e) => return Err(fetch_err(e.to_string())),
+        let response = req.call().map_err(|e| fetch_err(e.to_string()))?;
+        let status = response.status().as_u16();
+        if status == 401 && attempt == 0 && session.authorization.is_none() {
+            let challenge = response
+                .headers()
+                .get("www-authenticate")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            session.authorization = Some(answer_challenge(uri, &challenge, session)?);
+            continue;
         }
+        if status == 401 || status == 403 {
+            let who = if session.creds.is_some() {
+                "the configured credentials"
+            } else {
+                "anonymous access"
+            };
+            return Err(fetch_err(format!(
+                "registry {} refused {who} (http status: {status})",
+                session.host
+            )));
+        }
+        if !(200..300).contains(&status) {
+            return Err(fetch_err(format!("{url}: http status: {status}")));
+        }
+        let mut body = Vec::new();
+        response
+            .into_body()
+            .into_reader()
+            .take(MAX_ARTIFACT_BYTES)
+            .read_to_end(&mut body)
+            .map_err(|e| fetch_err(e.to_string()))?;
+        return Ok(body);
     }
     Err(fetch_err("authentication did not converge".to_owned()))
 }
 
-/// `Bearer realm="...",service="...",scope="..."` -> anonymous token.
-fn anonymous_token(uri: &str, challenge: &str) -> Result<String, FetchError> {
+/// The `Authorization` header value answering a `WWW-Authenticate` challenge.
+fn answer_challenge(uri: &str, challenge: &str, session: &Session) -> Result<String, FetchError> {
+    let fetch_err = |reason: String| FetchError::Fetch {
+        uri: uri.to_owned(),
+        reason,
+    };
+    let scheme = challenge.split_whitespace().next().unwrap_or_default();
+    if scheme.eq_ignore_ascii_case("basic") {
+        return session
+            .creds
+            .as_ref()
+            .map(Credentials::basic_header)
+            .ok_or_else(|| {
+                fetch_err(format!(
+                    "registry {} requires credentials and none are configured for it (ROUTED_REGISTRY_AUTH_FILE, ADR-0023)",
+                    session.host
+                ))
+            });
+    }
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return Err(fetch_err(format!(
+            "401 without a Basic or Bearer challenge: {challenge:?}"
+        )));
+    }
+    bearer_token(uri, challenge, session).map(|t| format!("Bearer {t}"))
+}
+
+/// `Bearer realm="...",service="...",scope="..."` -> token, requested with
+/// HTTP Basic credentials when the session has them (else anonymously).
+fn bearer_token(uri: &str, challenge: &str, session: &Session) -> Result<String, FetchError> {
     let fetch_err = |reason: String| FetchError::Fetch {
         uri: uri.to_owned(),
         reason,
@@ -116,7 +182,7 @@ fn anonymous_token(uri: &str, challenge: &str) -> Result<String, FetchError> {
             "401 without a Bearer realm challenge: {challenge:?}"
         ))
     })?;
-    let mut url = realm;
+    let mut url = realm.clone();
     let mut sep = '?';
     for key in ["service", "scope"] {
         if let Some(v) = field(key) {
@@ -127,13 +193,44 @@ fn anonymous_token(uri: &str, challenge: &str) -> Result<String, FetchError> {
             sep = '&';
         }
     }
-    let body = ureq::get(&url)
-        .call()
-        .map_err(|e| fetch_err(e.to_string()))?
+    let mut req = session.agent.get(&url);
+    if let Some(creds) = &session.creds {
+        // Credentials only travel over TLS, except to loopback (ADR-0023).
+        let realm_host = realm
+            .strip_prefix("http://")
+            .map(|rest| rest.split('/').next().unwrap_or_default());
+        if let Some(host) = realm_host {
+            if !is_loopback(host) {
+                return Err(fetch_err(format!(
+                    "registry {} names a plain-http token realm; credentials are only sent over https",
+                    session.host
+                )));
+            }
+        }
+        req = req.header("authorization", &creds.basic_header());
+    }
+    let response = req.call().map_err(|e| fetch_err(e.to_string()))?;
+    let status = response.status().as_u16();
+    if status == 401 || status == 403 {
+        let who = if session.creds.is_some() {
+            "the configured credentials"
+        } else {
+            "an anonymous token request"
+        };
+        return Err(fetch_err(format!(
+            "token service for registry {} refused {who} (http status: {status})",
+            session.host
+        )));
+    }
+    if !(200..300).contains(&status) {
+        return Err(fetch_err(format!("token request: http status: {status}")));
+    }
+    let body = response
         .into_body()
         .read_to_string()
         .map_err(|e| fetch_err(e.to_string()))?;
-    let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| fetch_err(e.to_string()))?;
+    let v: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|_| fetch_err("token endpoint returned invalid JSON".to_owned()))?;
     v.get("token")
         .or_else(|| v.get("access_token"))
         .and_then(|t| t.as_str())
@@ -165,20 +262,27 @@ pub(crate) fn fetch_verified(
     dest: &Path,
     cache_dir: &Path,
     cosign: Option<&crate::cosign::CosignVerifier>,
+    registry_auth: Option<&Path>,
 ) -> Result<(), FetchError> {
     let fetch_err = |reason: String| FetchError::Fetch {
         uri: uri.to_owned(),
         reason,
     };
     let r = parse_location(uri, location)?;
-    let mut token: Option<String> = None;
+    // Read on every pull so rotated Secrets apply without a restart; a
+    // configured but broken file fails the pull (ADR-0023).
+    let creds = match registry_auth {
+        Some(path) => crate::auth::lookup(path, &r.host).map_err(&fetch_err)?,
+        None => None,
+    };
+    let mut session = Session::new(&r.host, creds);
 
     // 1. Manifest by digest, verified against the pin.
     let manifest_url = format!(
         "{}/v2/{}/manifests/sha256:{manifest_digest_hex}",
         r.base, r.repository
     );
-    let manifest_bytes = get(uri, &manifest_url, MANIFEST_ACCEPT, &mut token)?;
+    let manifest_bytes = get(uri, &manifest_url, MANIFEST_ACCEPT, &mut session)?;
     let actual = hex::encode(Sha256::digest(&manifest_bytes));
     if actual != manifest_digest_hex {
         return Err(FetchError::DigestMismatch {
@@ -195,12 +299,13 @@ pub(crate) fn fetch_verified(
     if let Some(verifier) = cosign {
         let sig_tag = crate::cosign::CosignVerifier::sig_tag(manifest_digest_hex);
         let sig_url = format!("{}/v2/{}/manifests/{sig_tag}", r.base, r.repository);
-        let sig_manifest_bytes = get(uri, &sig_url, MANIFEST_ACCEPT, &mut token).map_err(|e| {
-            FetchError::SignatureVerification {
-                uri: uri.to_owned(),
-                reason: format!("signature manifest {sig_tag} not fetchable: {e}"),
-            }
-        })?;
+        let sig_manifest_bytes =
+            get(uri, &sig_url, MANIFEST_ACCEPT, &mut session).map_err(|e| {
+                FetchError::SignatureVerification {
+                    uri: uri.to_owned(),
+                    reason: format!("signature manifest {sig_tag} not fetchable: {e}"),
+                }
+            })?;
         let sig_manifest: serde_json::Value =
             serde_json::from_slice(&sig_manifest_bytes).map_err(|e| {
                 FetchError::SignatureVerification {
@@ -215,7 +320,7 @@ pub(crate) fn fetch_verified(
                 fetch_err(format!("signature payload digest {digest:?} is not sha256"))
             })?;
             let blob_url = format!("{base}/v2/{repository}/blobs/{digest}");
-            let blob = get(uri, &blob_url, "application/octet-stream", &mut token)?;
+            let blob = get(uri, &blob_url, "application/octet-stream", &mut session)?;
             let actual = hex::encode(Sha256::digest(&blob));
             if actual != hex_digest {
                 return Err(FetchError::DigestMismatch {
@@ -252,7 +357,7 @@ pub(crate) fn fetch_verified(
 
     // 3. The blob, verified against the layer digest.
     let blob_url = format!("{}/v2/{}/blobs/sha256:{layer_digest}", r.base, r.repository);
-    let blob = get(uri, &blob_url, "application/octet-stream", &mut token)?;
+    let blob = get(uri, &blob_url, "application/octet-stream", &mut session)?;
     let actual = hex::encode(Sha256::digest(&blob));
     if actual != layer_digest {
         return Err(FetchError::DigestMismatch {
@@ -276,4 +381,36 @@ pub(crate) fn fetch_verified(
     std::fs::write(dest.with_extension("layer"), &layer_digest).map_err(io_err(dest))?;
     tracing::info!(uri, bytes = blob.len(), path = %dest.display(), "oci artifact pulled and verified");
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credentials_are_never_sent_to_a_plain_http_realm() {
+        let session = Session::new(
+            "registry.example",
+            Some(Credentials::for_tests("user", "hunter2")),
+        );
+        let err = bearer_token(
+            "oci://registry.example/m@sha256:x",
+            r#"Bearer realm="http://auth.example/token",service="reg""#,
+            &session,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("only sent over https"), "{err}");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+
+    #[test]
+    fn unknown_challenge_schemes_are_rejected() {
+        let session = Session::new("registry.example", None);
+        let err = answer_challenge("oci://x/m@sha256:x", "Negotiate", &session)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Basic or Bearer"), "{err}");
+    }
 }
