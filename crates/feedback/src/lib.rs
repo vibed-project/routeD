@@ -8,6 +8,10 @@
 //! routing facts. Writes go through a bounded channel to a writer task; the
 //! hot path never blocks on disk, and records are dropped (and counted)
 //! rather than awaited when the channel is full.
+//!
+//! Optional size- and age-based rotation (ADR-0025) renames the active file
+//! to `<name>.1`, shifts older files up and deletes the oldest beyond
+//! [`Rotation::keep`]. A record is never split across files.
 
 use std::path::Path;
 
@@ -137,33 +141,155 @@ enum Line {
     Feedback(String),
 }
 
+/// Journal rotation settings (ADR-0025). Rotation is off unless at least one
+/// trigger is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rotation {
+    /// Rotate before a write that would take the active file past this many
+    /// bytes. `0` disables the size trigger.
+    pub max_bytes: u64,
+    /// Rotate a non-empty active file once it has been open this long.
+    /// `None` disables the age trigger.
+    pub max_age: Option<std::time::Duration>,
+    /// Rotated files kept per stream (`<name>.1` is the newest); at least 1.
+    pub keep: u32,
+}
+
+impl Default for Rotation {
+    fn default() -> Self {
+        Self {
+            max_bytes: 0,
+            max_age: None,
+            keep: 5,
+        }
+    }
+}
+
+impl Rotation {
+    /// Whether any trigger is set.
+    #[must_use]
+    pub fn enabled(&self) -> bool {
+        self.max_bytes > 0 || self.max_age.is_some()
+    }
+}
+
+/// One append-only JSONL stream with optional rotation. Synchronous, and the
+/// clock is passed in, so rotation is testable without a runtime.
+struct Stream {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+    size: u64,
+    opened: std::time::Instant,
+    rotation: Rotation,
+}
+
+impl Stream {
+    fn open(
+        path: std::path::PathBuf,
+        rotation: Rotation,
+        now: std::time::Instant,
+    ) -> std::io::Result<Self> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)?;
+        let size = file.metadata()?.len();
+        Ok(Self {
+            path,
+            file,
+            size,
+            opened: now,
+            rotation,
+        })
+    }
+
+    fn rotated_name(&self, n: u32) -> std::path::PathBuf {
+        let mut name = self.path.as_os_str().to_owned();
+        name.push(format!(".{n}"));
+        std::path::PathBuf::from(name)
+    }
+
+    fn due(&self, line_len: u64, now: std::time::Instant) -> bool {
+        if self.size == 0 {
+            return false;
+        }
+        let by_size = self.rotation.max_bytes > 0
+            && self.size.saturating_add(line_len) > self.rotation.max_bytes;
+        let by_age = self
+            .rotation
+            .max_age
+            .is_some_and(|age| now.saturating_duration_since(self.opened) >= age);
+        by_size || by_age
+    }
+
+    /// `<name>` -> `<name>.1`, `<name>.k` -> `<name>.k+1`, dropping anything
+    /// past `keep`, then reopen an empty `<name>`.
+    fn rotate(&mut self, now: std::time::Instant) -> std::io::Result<()> {
+        let keep = self.rotation.keep.max(1);
+        match std::fs::remove_file(self.rotated_name(keep)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        for n in (1..keep).rev() {
+            match std::fs::rename(self.rotated_name(n), self.rotated_name(n + 1)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        std::fs::rename(&self.path, self.rotated_name(1))?;
+        *self = Self::open(self.path.clone(), self.rotation, now)?;
+        Ok(())
+    }
+
+    fn append(&mut self, line: &str, now: std::time::Instant) -> std::io::Result<()> {
+        use std::io::Write as _;
+        let len = line.len() as u64 + 1;
+        if self.due(len, now) {
+            // A failed rotation must not lose records: keep appending to the
+            // current file and try again on the next write.
+            if let Err(e) = self.rotate(now) {
+                tracing::warn!(error = %e, path = %self.path.display(), "feedback journal rotation failed; still appending");
+            }
+        }
+        writeln!(self.file, "{line}")?;
+        self.size = self.size.saturating_add(len);
+        Ok(())
+    }
+}
+
 /// Appends `decisions.jsonl` / `feedback.jsonl` under a directory.
 pub struct JsonlSink {
     tx: tokio::sync::mpsc::Sender<Line>,
 }
 
 impl JsonlSink {
-    /// Spawn the writer task. The directory is created if missing.
+    /// Spawn the writer task without rotation. The directory is created if
+    /// missing.
     ///
     /// # Errors
     /// When the directory cannot be created or the files cannot be opened.
     pub fn spawn(dir: &Path) -> std::io::Result<Self> {
-        use std::io::Write as _;
+        Self::spawn_with_rotation(dir, Rotation::default())
+    }
+
+    /// Spawn the writer task with journal rotation (ADR-0025).
+    ///
+    /// # Errors
+    /// When the directory cannot be created or the files cannot be opened.
+    pub fn spawn_with_rotation(dir: &Path, rotation: Rotation) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
-        let open = |name: &str| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(dir.join(name))
-        };
-        let mut decisions = open("decisions.jsonl")?;
-        let mut feedback = open("feedback.jsonl")?;
+        let now = std::time::Instant::now();
+        let mut decisions = Stream::open(dir.join("decisions.jsonl"), rotation, now)?;
+        let mut feedback = Stream::open(dir.join("feedback.jsonl"), rotation, now)?;
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Line>(1024);
         tokio::spawn(async move {
             while let Some(line) = rx.recv().await {
+                let now = std::time::Instant::now();
                 let result = match line {
-                    Line::Decision(l) => writeln!(decisions, "{l}"),
-                    Line::Feedback(l) => writeln!(feedback, "{l}"),
+                    Line::Decision(l) => decisions.append(&l, now),
+                    Line::Feedback(l) => feedback.append(&l, now),
                 };
                 if let Err(e) = result {
                     tracing::warn!(error = %e, "feedback sink write failed");
@@ -251,6 +377,118 @@ mod tests {
         assert_eq!(s.len(), 20, "{s}");
         assert!(s.ends_with('Z') && s.contains('T'));
         assert!(s.as_str() >= "2026-01-01T00:00:00Z", "{s}");
+    }
+
+    fn tmpdir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("routed-rotate-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn lines(path: &std::path::Path) -> Vec<String> {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .map(ToOwned::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn size_rotation_shifts_keeps_and_never_splits_records() {
+        let dir = tmpdir("size");
+        let path = dir.join("decisions.jsonl");
+        let rotation = Rotation {
+            max_bytes: 20,
+            max_age: None,
+            keep: 2,
+        };
+        let now = std::time::Instant::now();
+        let mut s = Stream::open(path.clone(), rotation, now).unwrap();
+        // Each record is 9 bytes + newline: two fit in 20 bytes, a third rotates.
+        for i in 0..7 {
+            s.append(&format!("record-{i:02}"), now).unwrap();
+        }
+        assert_eq!(lines(&path), vec!["record-06"]);
+        assert_eq!(
+            lines(&dir.join("decisions.jsonl.1")),
+            vec!["record-04", "record-05"]
+        );
+        assert_eq!(
+            lines(&dir.join("decisions.jsonl.2")),
+            vec!["record-02", "record-03"]
+        );
+        // keep = 2: the oldest pair is gone.
+        assert!(!dir.join("decisions.jsonl.3").exists());
+        for f in ["decisions.jsonl", "decisions.jsonl.1", "decisions.jsonl.2"] {
+            assert!(std::fs::metadata(dir.join(f)).unwrap().len() <= 20, "{f}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn age_rotation_and_no_rotation_of_empty_files() {
+        let dir = tmpdir("age");
+        let path = dir.join("feedback.jsonl");
+        let rotation = Rotation {
+            max_bytes: 0,
+            max_age: Some(std::time::Duration::from_mins(1)),
+            keep: 3,
+        };
+        let t0 = std::time::Instant::now();
+        let mut s = Stream::open(path.clone(), rotation, t0).unwrap();
+        // An empty file is never rotated, however old.
+        assert!(!s.due(10, t0 + std::time::Duration::from_hours(1)));
+        s.append("a", t0).unwrap();
+        s.append("b", t0 + std::time::Duration::from_secs(59))
+            .unwrap();
+        s.append("c", t0 + std::time::Duration::from_mins(1))
+            .unwrap();
+        assert_eq!(lines(&dir.join("feedback.jsonl.1")), vec!["a", "b"]);
+        assert_eq!(lines(&path), vec!["c"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rotation_off_by_default_and_existing_size_counts() {
+        assert!(!Rotation::default().enabled());
+        let dir = tmpdir("existing");
+        let path = dir.join("decisions.jsonl");
+        std::fs::write(&path, "0123456789012345678\n").unwrap(); // 20 bytes from a previous run
+        let rotation = Rotation {
+            max_bytes: 25,
+            max_age: None,
+            keep: 1,
+        };
+        let now = std::time::Instant::now();
+        let mut s = Stream::open(path.clone(), rotation, now).unwrap();
+        s.append("next-line", now).unwrap();
+        assert_eq!(
+            lines(&dir.join("decisions.jsonl.1")),
+            vec!["0123456789012345678"]
+        );
+        assert_eq!(lines(&path), vec!["next-line"]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn failed_rotation_keeps_appending() {
+        let dir = tmpdir("fail");
+        let path = dir.join("decisions.jsonl");
+        let rotation = Rotation {
+            max_bytes: 5,
+            max_age: None,
+            keep: 1,
+        };
+        let now = std::time::Instant::now();
+        let mut s = Stream::open(path.clone(), rotation, now).unwrap();
+        s.append("first", now).unwrap();
+        // A directory where the rotated file must go makes the rename fail.
+        std::fs::create_dir(dir.join("decisions.jsonl.1")).unwrap();
+        std::fs::write(dir.join("decisions.jsonl.1").join("blocker"), "x").unwrap();
+        s.append("second", now).unwrap();
+        assert_eq!(lines(&path), vec!["first", "second"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

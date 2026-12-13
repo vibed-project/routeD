@@ -114,8 +114,9 @@ def export_onnx(w: np.ndarray, b: float, confidence: float, path: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--decisions", type=Path, required=True)
-    ap.add_argument("--feedback", type=Path, required=True)
+    # Several files each, so rotated journals work: decisions.jsonl* (ADR-0025).
+    ap.add_argument("--decisions", type=Path, nargs="+", required=True)
+    ap.add_argument("--feedback", type=Path, nargs="+", required=True)
     ap.add_argument("--snapshot", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--min-samples", type=int, default=50)
@@ -129,14 +130,21 @@ def main() -> int:
         return 2
     task_labels = profile["taskLabels"]
 
-    feedback_by_id: dict[str, int] = {}
-    for f in read_jsonl(args.feedback):
+    # The latest feedback per decision wins, whatever order the (possibly
+    # rotated) files come in: RFC 3339 UTC timestamps compare as strings.
+    latest: dict[str, tuple[str, int]] = {}
+    for f in (r for path in args.feedback for r in read_jsonl(path)):
         label = label_of(f.get("outcome") or {})
-        if label is not None:
-            feedback_by_id[f["decisionId"]] = label
+        if label is None:
+            continue
+        ts = f.get("ts", "")
+        prev = latest.get(f["decisionId"])
+        if prev is None or ts >= prev[0]:
+            latest[f["decisionId"]] = (ts, label)
+    feedback_by_id = {k: v[1] for k, v in latest.items()}
 
     rows, labels = [], []
-    for d in read_jsonl(args.decisions):
+    for d in (r for path in args.decisions for r in read_jsonl(path)):
         if d.get("outcome") != "ROUTE" or d.get("mode") == "dry-run":
             continue
         y = feedback_by_id.get(d["decisionId"])

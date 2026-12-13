@@ -32,6 +32,16 @@ routing:
 feedback:
   enabled: false
   dir: /var/lib/routed/feedback
+  # Journal rotation (ADR-0025). Off by default (0): the files grow until
+  # something ships or rotates them. A tailing sidecar must follow
+  # rename-based rotation (decisions.jsonl -> decisions.jsonl.1).
+  rotate:
+    # Rotate before a file would exceed this many bytes; 0 disables.
+    maxBytes: 0
+    # Rotate a non-empty file after this many seconds; 0 disables.
+    maxAgeSeconds: 0
+    # Rotated files kept per stream.
+    keep: 5
 
 # OTLP gRPC endpoint for trace export (empty disables).
 otlpEndpoint: ""
