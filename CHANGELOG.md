@@ -23,6 +23,11 @@ minor versions may still break APIs.
   `helm upgrade`) left the operator serving the old certificate against the
   new `caBundle` until the pod was restarted; it now heals once the Secret
   is updated.
+- Builds with the `onnx` feature (the ONNX classifier and learned router)
+  failed to compile since the `ort` 2.0.0-rc.15 update on 2026-12-06, which
+  requires an explicit ONNX Runtime environment. Released images are not
+  affected (they are built without the feature). CI now builds and tests the
+  feature (`make onnx`).
 
 ## [0.1.7] - 2026-12-13
 
