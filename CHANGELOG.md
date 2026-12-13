@@ -8,6 +8,15 @@ minor versions may still break APIs.
 
 ### Added
 
+- Feedback journal rotation (ADR-0025): `--feedback-rotate-bytes`,
+  `--feedback-rotate-secs` and `--feedback-keep` (chart:
+  `feedback.rotate.{maxBytes,maxAgeSeconds,keep}`) rotate `decisions.jsonl` and
+  `feedback.jsonl` logrotate style (`<name>.1` newest). Off by default. A
+  record is never split across files, and a failed rotation keeps appending.
+  Shippers must follow renames.
+- Trainer: `--decisions` and `--feedback` take several files, so
+  `decisions.jsonl*` covers a rotated journal; the latest feedback per
+  decision wins regardless of file order.
 - Chart: `operator.podDisruptionBudget` (off by default; `minAvailable` or
   `maxUnavailable`). The chart refuses a budget that would block every node
   drain, such as `minAvailable: 1` with one replica, and one that sets both
@@ -29,6 +38,12 @@ minor versions may still break APIs.
   they do in `kubectl`; "document N" in schema errors counts non-empty
   documents only. Alias expansion and document size are bounded by the
   parser's budget.
+
+### Fixed
+
+- Trainer: `uv run routed-train`, as documented, failed with "Failed to
+  spawn: routed-train" because `pyproject.toml` had no build backend, so uv
+  never installed the script. It now declares hatchling.
 
 ## [0.1.6] - 2026-12-13
 
