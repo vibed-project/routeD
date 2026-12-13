@@ -20,6 +20,9 @@ minor versions may still break APIs.
 - Chart: `extraVolumeMounts` for the router container, so volumes from
   `extraVolumes` (a writable model cache, the cosign key, registry
   credentials) can be mounted.
+- `docs/operations.md`: guidance for running the admission webhook with
+  `failurePolicy: Fail` (what it gates, replicas and a PodDisruptionBudget,
+  install ordering, break glass). Closes that known gap in the threat model.
 
 ## [0.1.5] - 2026-12-12
 
