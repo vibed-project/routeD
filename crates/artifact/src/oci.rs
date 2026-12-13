@@ -76,6 +76,7 @@ impl Session {
             // Never forward credentials or tokens on redirects (blob
             // downloads commonly redirect to object storage).
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+            .tls_config(crate::ureq_tls())
             .build()
             .new_agent();
         Self {

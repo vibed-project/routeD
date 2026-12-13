@@ -10,6 +10,19 @@ use serde::Serialize;
 
 use crate::{Classifier, ClassifyError, ClassifyInput};
 
+/// TLS settings for the ureq agent: the *ring* provider, like the rest of
+/// routeD (see `routed_artifact`'s `ureq_tls` for why). rustls 0.23.48
+/// deprecates it (no post-quantum key exchange); moving is a separate
+/// decision.
+#[allow(deprecated)]
+fn ureq_tls() -> ureq::tls::TlsConfig {
+    ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .build()
+}
+
 /// HTTP classifier.
 #[derive(Clone, Debug)]
 pub struct HttpClassifier {
@@ -39,6 +52,7 @@ impl Classifier for HttpClassifier {
         let agent = ureq::Agent::new_with_config(
             ureq::config::Config::builder()
                 .timeout_global(Some(self.timeout))
+                .tls_config(ureq_tls())
                 .build(),
         );
         let body = serde_json::to_string(&Wire {
