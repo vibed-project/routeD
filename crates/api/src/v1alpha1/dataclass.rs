@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::common::{Capability, CommonStatus, Jurisdiction, OperatorControl, PiiEntity};
 
-/// Spec of a [`DataClass`]. Higher `rank` is more sensitive; most restrictive wins.
+/// Spec of a [`DataClass`]. Higher `rank` is more sensitive. Every class that
+/// applies to a request is enforced; the most restrictive is reported.
 #[derive(CustomResource, Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[kube(
     group = "routed.io",

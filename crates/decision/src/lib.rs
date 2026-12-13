@@ -10,7 +10,9 @@
 //! 1. select the `RoutingPolicy` (scope match + priority; hint override only
 //!    within the matching set),
 //! 2. `PASS_THROUGH` unless the requested model is a routed alias,
-//! 3. resolve the data class as the most restrictive of explicit and inferred,
+//! 3. resolve the data classes: every class an explicit hint or the findings
+//!    apply. The most restrictive one is reported; tiers must satisfy all of
+//!    them, so a hint can only add constraints (ADR-0007),
 //! 4. hard constraints in order, each recording eliminations,
 //! 5. fallback decision when nothing survives (only if it satisfies the data class),
 //! 6. score survivors, select, compute parameters, explain.
@@ -119,8 +121,9 @@ impl<P: QualityPredictor> Engine<P> {
         }
 
         // 3. data class
-        let data_class = resolve_data_class(snapshot, input, findings, &mut d);
-        d.data_class = data_class.map(|dc| dc.name.clone());
+        let classes = resolve_data_classes(snapshot, input, findings, &mut d);
+        let data_class = classes.as_slice();
+        d.data_class = data_class.first().map(|dc| dc.name.clone());
 
         let output_tokens = input.estimated_output_tokens;
         let input_tokens = input.estimated_input_tokens;
@@ -236,7 +239,7 @@ impl<P: QualityPredictor> Engine<P> {
         policy: &CompiledPolicy,
         input: &DecisionInput,
         findings: &Findings,
-        data_class: Option<&CompiledDataClass>,
+        data_class: &[&CompiledDataClass],
         d: &mut Decision,
         why: &str,
         degraded: bool,
@@ -523,20 +526,22 @@ fn select_policy<'a>(
     winner
 }
 
-fn resolve_data_class<'a>(
+/// Every data class that applies to the request, most restrictive first
+/// (rank descending, then name, for determinism). Hints and findings each add
+/// classes and never remove one, so the constraints a tier must satisfy can
+/// only grow with a hint (ADR-0007).
+fn resolve_data_classes<'a>(
     snapshot: &'a Snapshot,
     input: &DecisionInput,
     findings: &Findings,
     d: &mut Decision,
-) -> Option<&'a CompiledDataClass> {
+) -> Vec<&'a CompiledDataClass> {
     let classes = &snapshot.core.data_classes;
-    let mut best: Option<&CompiledDataClass> = None;
+    let mut applied: BTreeMap<&'a str, &'a CompiledDataClass> = BTreeMap::new();
     let mut consider = |dc: &'a CompiledDataClass| {
-        if best.is_none_or(|b| dc.rank > b.rank) {
-            best = Some(dc);
-        }
+        applied.insert(dc.name.as_str(), dc);
     };
-    // explicit header values (restriction only: merged by max rank; every matching class counts)
+    // explicit header values (restriction only: every matching class counts)
     for h in &input.hints.data_classes {
         let h = h.trim().to_ascii_lowercase();
         let mut matched = false;
@@ -570,7 +575,10 @@ fn resolve_data_class<'a>(
             consider(dc);
         }
     }
-    best
+    let mut out: Vec<&'a CompiledDataClass> = applied.into_values().collect();
+    // Stable sort over name order: equal ranks stay alphabetical.
+    out.sort_by_key(|dc| std::cmp::Reverse(dc.rank));
+    out
 }
 
 /// Constraints that depend only on request facts and the data class (applied to
@@ -581,13 +589,15 @@ pub fn request_fact_violation(
     policy: &CompiledPolicy,
     input: &DecisionInput,
     findings: &Findings,
-    data_class: Option<&CompiledDataClass>,
+    data_class: &[&CompiledDataClass],
 ) -> Option<EliminationReason> {
     if policy.respect_data_class {
-        if let Some(dc) = data_class {
-            if let Some(r) = data_class_violation(tier, dc) {
-                return Some(r);
-            }
+        // Every applicable class, most restrictive first (ADR-0007).
+        if let Some(r) = data_class
+            .iter()
+            .find_map(|dc| data_class_violation(tier, dc))
+        {
+            return Some(r);
         }
     }
     if !policy
@@ -656,16 +666,18 @@ pub fn hard_constraint_violation(
     policy: &CompiledPolicy,
     input: &DecisionInput,
     findings: &Findings,
-    data_class: Option<&CompiledDataClass>,
+    data_class: &[&CompiledDataClass],
     input_tokens: u64,
     output_tokens: u64,
 ) -> Option<EliminationReason> {
     // 2. data class
     if policy.respect_data_class {
-        if let Some(dc) = data_class {
-            if let Some(r) = data_class_violation(tier, dc) {
-                return Some(r);
-            }
+        // Every applicable class, most restrictive first (ADR-0007).
+        if let Some(r) = data_class
+            .iter()
+            .find_map(|dc| data_class_violation(tier, dc))
+        {
+            return Some(r);
         }
     }
     // 3. capabilities / context window

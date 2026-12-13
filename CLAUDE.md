@@ -16,7 +16,7 @@ gateway (ADR-0001).
 | Decision | The routing verdict: `ROUTE`, `PASS_THROUGH` or `BLOCK`, plus explanation. One JSON shape everywhere (`docs/decision-api.md`). |
 | Snapshot | Immutable, content-hashed compilation of all CRDs that a decision is made against. Hot-swapped atomically. |
 | ModelTier | CRD: a model as the gateway exposes it plus cost / quality / latency / sovereignty / security metadata. routeD never calls it. |
-| DataClass | CRD: a sensitivity level, its detection rules and the tier constraints it imposes. Most restrictive wins. |
+| DataClass | CRD: a sensitivity level, its detection rules and the tier constraints it imposes. Every applicable class is enforced; the most restrictive is reported (ADR-0024). |
 | RoutingPolicy | CRD: scope match, candidates, hard constraints, objective, learned-router settings, fallback. |
 | RouterProfile | CRD: classifier / embedder / learned-router artifacts and calibration. |
 | Router | The `routed` binary. `serve --mode inline` or `--mode extproc`. |
@@ -92,8 +92,8 @@ Private-registry credentials for `oci://` artifacts
 (`ROUTED_REGISTRY_AUTH_FILE`, ADR-0023) and the chart's
 `extraVolumeMounts` followed.
 
-In scope now: maintenance and the remaining gaps in `docs/threat-model.md`
-("Known gaps"): `failurePolicy: Fail` guidance for the admission webhook. Dedicated
+In scope now: maintenance. The threat model's known gaps are closed
+(`failurePolicy: Fail` guidance in `docs/operations.md`, ADR-0023). Dedicated
 PII / injection detector models stay deferred (ADR-0016).
 
 ## Invariants

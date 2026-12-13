@@ -6,6 +6,20 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+### Security
+
+- An untrusted `X-Routed-Data-Class` hint could loosen a decision (ADR-0024).
+  The engine checked tiers only against the single most restrictive data
+  class. With a tier that allows a higher-ranked class but not a lower-ranked
+  one (for example `allowedDataClasses: [personal]` without `internal`), a
+  request detected as `internal` was blocked, but the same request with
+  `X-Routed-Data-Class: personal` was routed to that tier. Tiers must now
+  satisfy every applicable data class (hinted, inferred and PII-detected);
+  the decision still reports the most restrictive one. Monotonic
+  configurations decide exactly as before. Found by the `hints_only_restrict`
+  property test; its failing case is now saved, and golden example 027
+  covers the scenario.
+
 ### Added
 
 - Private registries for `oci://` model artifacts (ADR-0023):
@@ -23,6 +37,13 @@ minor versions may still break APIs.
 - `docs/operations.md`: guidance for running the admission webhook with
   `failurePolicy: Fail` (what it gates, replicas and a PodDisruptionBudget,
   install ordering, break glass). Closes that known gap in the threat model.
+- Compiler warning when a `ModelTier` allows a data class but not a
+  lower-ranked one: such a tier never receives requests that carry both.
+
+### Changed
+
+- `routed-decision`: `hard_constraint_violation` and `request_fact_violation`
+  take the applicable data classes (`&[&CompiledDataClass]`) instead of one.
 
 ## [0.1.5] - 2026-12-12
 

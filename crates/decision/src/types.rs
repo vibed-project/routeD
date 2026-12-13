@@ -11,13 +11,14 @@ pub use routed_snapshot::{Complexity, PiiEntity, ReasoningLevel};
 /// Untrusted request hints parsed from `X-Routed-*` headers.
 ///
 /// By construction this type can only make a decision **more** restrictive:
-/// a data class is merged by maximum rank, a policy override is honoured only
+/// a data class is added to the applicable set, which tiers must satisfy in
+/// full (ADR-0024), a policy override is honoured only
 /// within the set of policies that already match the request, and dry-run
 /// never changes the decision itself.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RequestHints {
-    /// `X-Routed-Data-Class` values (all of them; merged by maximum rank).
+    /// `X-Routed-Data-Class` values (all of them; each one is enforced).
     pub data_classes: Vec<String>,
     /// `X-Routed-Policy`.
     pub policy: Option<String>,

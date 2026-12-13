@@ -1,0 +1,26 @@
+{
+  "id": "01JGOLDEN0000000000000000",
+  "outcome": "BLOCK",
+  "policy": "ai-platform/default",
+  "requestedModel": "auto",
+  "parameters": {},
+  "dataClass": "personal",
+  "classification": {
+    "task": "chat",
+    "complexity": "low",
+    "riskScore": 0.0,
+    "piiEntities": [
+      "EMAIL"
+    ]
+  },
+  "candidates": [
+    {
+      "tier": "personal-only",
+      "eliminatedBy": "dataClass.allowedDataClasses"
+    }
+  ],
+  "latencyMs": 0,
+  "snapshotHash": "sha256:8a991935780f4d88dfbe90474a3d85351fa5ee0ec8262d8c039a5c85a5d4a66d",
+  "reason": "no candidate satisfies the hard constraints and the policy has no fallbackDecision.tier",
+  "fallback": true
+}

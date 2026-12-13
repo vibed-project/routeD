@@ -1,0 +1,45 @@
+# A data-class hint can only add constraints (ADR-0007). The request carries
+# an email address, so the detectors classify it as `internal`. The only tier
+# accepts `personal` but not `internal`. A client header claiming the more
+# restrictive `personal` class must not let the internal data through: every
+# applicable class is enforced, not only the most restrictive one.
+apiVersion: routed.io/v1alpha1
+kind: DataClass
+metadata: { name: internal, namespace: ai-platform }
+spec:
+  rank: 1
+  description: "Internal business data, detected by email addresses"
+  detection: { headerValues: [internal], piiEntities: [EMAIL], minConfidence: 0.7 }
+---
+apiVersion: routed.io/v1alpha1
+kind: DataClass
+metadata: { name: personal, namespace: ai-platform }
+spec: { rank: 3, description: "Personal data", detection: { headerValues: [personal] } }
+---
+apiVersion: routed.io/v1alpha1
+kind: ModelTier
+metadata: { name: personal-only, namespace: ai-platform }
+spec:
+  gatewayModel: personal-only-model
+  capabilities: [chat]
+  contextWindow: 32000
+  cost: { inputPerMillion: 1.0, outputPerMillion: 2.0, currency: EUR }
+  quality: { baseline: 0.8 }
+  latency: { p50Ms: 400, p95Ms: 1000 }
+  sovereignty: { jurisdiction: EU, operatorControl: eu-entity, cloudActExposed: false, allowedDataClasses: [personal] }
+---
+apiVersion: routed.io/v1alpha1
+kind: RouterProfile
+metadata: { name: default, namespace: ai-platform }
+spec:
+  classifier: { type: heuristic, timeoutMs: 25 }
+---
+apiVersion: routed.io/v1alpha1
+kind: RoutingPolicy
+metadata: { name: default, namespace: ai-platform }
+spec:
+  priority: 100
+  match: { tenants: ["*"], paths: ["/v1/chat/completions"], modelAliases: ["auto"] }
+  hardConstraints: { respectDataClass: true }
+  objective: { mode: cost-first-with-quality-floor }
+  explain: true
