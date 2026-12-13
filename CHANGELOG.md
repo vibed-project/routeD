@@ -6,6 +6,16 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.7] - 2026-12-13
+
+Operational improvements, no security fixes: opt-in rotation for the feedback
+journal, a PodDisruptionBudget and scheduling values for the operator, and a
+maintained, pure-Rust YAML parser in place of the unmaintained
+`unsafe-libyaml`. Every documented policy compiles to the same snapshot as
+before.
+
 ### Added
 
 - Feedback journal rotation (ADR-0025): `--feedback-rotate-bytes`,

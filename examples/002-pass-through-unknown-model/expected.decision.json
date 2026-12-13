@@ -11,6 +11,6 @@
   },
   "candidates": [],
   "latencyMs": 0,
-  "snapshotHash": "sha256:6ee28f07f102a1cd2601fb6a9bba7b85ce2571540414fa5c24c97b9995189ae0",
+  "snapshotHash": "sha256:4f2cc52af2a57d2878a7009b0db88fa35b509df90c6019bd0ea749fb5549bd21",
   "reason": "requested model \"gpt-4o\" is not a routed alias of ai-platform/default-cost-secure"
 }

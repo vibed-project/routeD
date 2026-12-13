@@ -44,10 +44,10 @@ and manage the fallback snapshot ConfigMap and the leader-election Lease.
 ### Install
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.6 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.7 \
   --namespace ai-platform --create-namespace \
   --set mode=extproc \
-  --set image.tag=v0.1.6 \
+  --set image.tag=v0.1.7 \
   --set operator.enabled=true \
   --set operator.webhook.enabled=true
 ```
@@ -478,15 +478,15 @@ Verify an image before rolling it out:
 cosign verify \
   --certificate-identity-regexp '^https://github.com/vibed-project/routeD/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  ghcr.io/vibed-project/routed:v0.1.6
+  ghcr.io/vibed-project/routed:v0.1.7
 ```
 
 Verify downloaded release files (chart package and SBOMs) against the
 release's `SHA256SUMS`:
 
 ```sh
-gh release download v0.1.6 -R vibed-project/routeD --dir routed-v0.1.6
-cd routed-v0.1.6 && sha256sum -c SHA256SUMS
+gh release download v0.1.7 -R vibed-project/routeD --dir routed-v0.1.7
+cd routed-v0.1.7 && sha256sum -c SHA256SUMS
 ```
 
 `SHA256SUMS` itself is not signed, so it detects corrupted or mismatched
