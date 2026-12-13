@@ -50,11 +50,15 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     if let Some(addr) = args.snapshot_addr.clone() {
         let tls = match &args.snapshot_tls_dir {
             Some(dir) => {
-                tracing::info!(dir = %dir.display(), "snapshot gRPC uses mutual TLS");
-                Some(routed_proto::tls::client_mtls(
-                    dir,
-                    args.snapshot_tls_domain.as_deref(),
-                )?)
+                let tls = snapshot_source::ClientTls {
+                    dir: dir.clone(),
+                    domain: args.snapshot_tls_domain.clone(),
+                };
+                // Fail fast on a missing directory; later reads happen on
+                // every reconnect so rotated certificates apply (ADR-0026).
+                tls.load()?;
+                tracing::info!(dir = %dir.display(), "snapshot gRPC uses mutual TLS; certificates are re-read on every reconnect");
+                Some(tls)
             }
             None => None,
         };

@@ -123,16 +123,26 @@ async fn main() -> anyhow::Result<()> {
 
     let grpc_addr: std::net::SocketAddr = cli.snapshot_grpc_addr.parse()?;
     let grpc_service = grpc::Service::new(snapshot_rx);
-    let mut grpc_builder = tonic::transport::Server::builder();
-    if let Some(dir) = &cli.snapshot_tls_dir {
-        tracing::info!(dir = %dir.display(), "snapshot gRPC requires mutual TLS");
-        grpc_builder = grpc_builder.tls_config(routed_proto::tls::server_mtls(dir)?)?;
-    }
-    let grpc_server = grpc_builder
-        .add_service(
-            routed_proto::snapshot_service_server::SnapshotServiceServer::new(grpc_service),
-        )
-        .serve(grpc_addr);
+    let grpc_router = tonic::transport::Server::builder().add_service(
+        routed_proto::snapshot_service_server::SnapshotServiceServer::new(grpc_service),
+    );
+    // With mTLS the handshake runs here rather than in tonic, so rotated
+    // certificates apply to new connections without a restart (ADR-0026).
+    let grpc_server: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), tonic::transport::Error>> + Send>,
+    > = if let Some(dir) = &cli.snapshot_tls_dir {
+        use routed_proto::tls::{ClientAuth, ReloadingServerTls, incoming};
+        tracing::info!(dir = %dir.display(), "snapshot gRPC requires mutual TLS; certificates reload on change");
+        let tls = Arc::new(ReloadingServerTls::new(
+            dir,
+            ClientAuth::Required,
+            &[b"h2"],
+        )?);
+        let listener = tokio::net::TcpListener::bind(grpc_addr).await?;
+        Box::pin(grpc_router.serve_with_incoming(incoming(listener, tls)))
+    } else {
+        Box::pin(grpc_router.serve(grpc_addr))
+    };
 
     let health_addr: std::net::SocketAddr = cli.health_addr.parse()?;
     let health_listener = tokio::net::TcpListener::bind(health_addr).await?;

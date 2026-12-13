@@ -183,23 +183,17 @@ pub async fn serve(
     certs_dir: PathBuf,
     state: Arc<WebhookState>,
 ) -> anyhow::Result<()> {
-    use rustls::pki_types::pem::PemObject as _;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    use routed_proto::tls::{ClientAuth, ReloadingServerTls};
 
-    let certs =
-        CertificateDer::pem_file_iter(certs_dir.join("tls.crt"))?.collect::<Result<Vec<_>, _>>()?;
-    let key = PrivateKeyDer::from_pem_file(certs_dir.join("tls.key"))?;
-    let mut config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)?;
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    // Re-read on change, so a renewed serving certificate applies to new
+    // connections without a restart (ADR-0026).
+    let tls = ReloadingServerTls::new(&certs_dir, ClientAuth::None, &[b"http/1.1"])?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let app = router(state);
     tracing::info!(%addr, "admission webhook serving");
     loop {
         let (stream, peer) = listener.accept().await?;
-        let acceptor = acceptor.clone();
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls.current());
         let svc = hyper_util::service::TowerToHyperService::new(app.clone());
         tokio::spawn(async move {
             match acceptor.accept(stream).await {
