@@ -6,6 +6,15 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.1.6] - 2026-12-13
+
+A security release: in v0.1.5 and earlier, an `X-Routed-Data-Class` hint
+could loosen a decision when a tier allows a higher-ranked data class but not
+a lower-ranked one. Upgrade, and check `routedctl validate` for the new
+`allowedDataClasses` warning.
+
 ### Security
 
 - An untrusted `X-Routed-Data-Class` hint could loosen a decision (ADR-0024).
