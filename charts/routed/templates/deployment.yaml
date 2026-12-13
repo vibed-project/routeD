@@ -66,6 +66,12 @@ spec:
             {{- if .Values.feedback.enabled }}
             - name: ROUTED_FEEDBACK_DIR
               value: {{ .Values.feedback.dir | quote }}
+            - name: ROUTED_FEEDBACK_ROTATE_BYTES
+              value: {{ .Values.feedback.rotate.maxBytes | int64 | quote }}
+            - name: ROUTED_FEEDBACK_ROTATE_SECS
+              value: {{ .Values.feedback.rotate.maxAgeSeconds | int64 | quote }}
+            - name: ROUTED_FEEDBACK_KEEP
+              value: {{ .Values.feedback.rotate.keep | int64 | quote }}
             {{- end }}
             {{- if .Values.otlpEndpoint }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT

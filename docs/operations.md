@@ -69,6 +69,7 @@ Values worth knowing:
 | `operator.webhook.failurePolicy` | `Ignore` | `Fail` for hard admission gating |
 | `routing.enabled` | `false` | Operator-less mode: mount routing YAML as a ConfigMap |
 | `feedback.enabled` | `false` | Persist the decision journal and feedback for offline training |
+| `feedback.rotate.maxBytes` / `maxAgeSeconds` / `keep` | `0` / `0` / `5` | Journal rotation by size and age, rotated files kept per stream; `0` disables a trigger (ADR-0025) |
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
 | `extraContainers`, `extraVolumes` | `[]` | Sidecars and volumes appended to the router pod |
 | `extraVolumeMounts` | `[]` | Volume mounts for the router container, for volumes from `extraVolumes` |
@@ -316,16 +317,37 @@ router --feedback-dir  ->  decisions.jsonl + feedback.jsonl  ->  trainer  ->  mo
      routing facts only, never request content.
    - `feedback.jsonl`: one record per accepted `POST /v1/feedback`, joined to
      decisions on `decisionId`.
-2. **Ship.** The files grow unbounded on an emptyDir. Rotate them or run a
-   sidecar, which is what `extraContainers` and `extraVolumes` are for.
+2. **Rotate and ship.** By default the files grow until something removes
+   them, and on the chart's emptyDir that ends in an eviction. Turn on
+   rotation (ADR-0025) and run a shipper as a sidecar, which is what
+   `extraContainers` and `extraVolumes` are for:
+
+   ```yaml
+   feedback:
+     enabled: true
+     rotate:
+       maxBytes: 67108864     # 64 MiB per file
+       maxAgeSeconds: 86400   # and at least daily
+       keep: 5                # decisions.jsonl.1 .. .5
+   ```
+
+   Flags: `--feedback-rotate-bytes`, `--feedback-rotate-secs`,
+   `--feedback-keep`. Rotation renames the active file to `<name>.1`, shifts
+   older files up and deletes the oldest, so disk use per stream stays near
+   `(keep + 1) * maxBytes`. A record is never split across files, and a
+   failed rotation keeps appending rather than dropping records. A shipper
+   must follow renames (Vector and Fluent Bit do by default); a reader that
+   only tracks a byte offset can lose lines at each rotation. Size `keep`
+   for the shipper's worst-case delay, because the router deletes rotated
+   files past it.
 3. **Train.** Export the snapshot the decisions were made against, then run the
    offline trainer from `trainer/` (Python 3.12 with `uv`; numpy and onnx):
 
    ```sh
    routedctl validate resources.yaml --emit-snapshot snapshot.json
    uv run routed-train \
-     --decisions feedback/decisions.jsonl \
-     --feedback feedback/feedback.jsonl \
+     --decisions feedback/decisions.jsonl* \
+     --feedback feedback/feedback.jsonl* \
      --snapshot snapshot.json \
      --out out/
    ```
@@ -494,7 +516,7 @@ to the gateway behind the router, as do rate limiting and quotas. See
 | The gateway is configured to fail closed | `failure_mode_allow: false` for ext_proc, and a hook that raises rather than falling through for decision-API integrations. Otherwise routeD being unreachable silently disables routing |
 | The gateway honours the rewritten `model` | It is the enforcement point; a gateway that ignores the rewrite defeats routing entirely |
 | A NetworkPolicy fences the operator's gRPC port, or mTLS is on | The snapshot stream is plain TCP by default |
-| The feedback journal is rotated or shipped | It grows unbounded on an emptyDir |
+| The feedback journal is rotated (`feedback.rotate.*`) and shipped | Without rotation it grows until the emptyDir evicts the pod |
 | Snapshot hashes match across validate, status and live decisions | Confirms the reviewed configuration is the serving one |
 | CRD write access is treated as production access | Anyone with it controls routing |
 | With webhook `failurePolicy: Fail`: two or more operator replicas and a PodDisruptionBudget | A single operator pod makes every drain a routing-configuration outage |

@@ -8,3 +8,12 @@ dependencies = ["numpy>=1.26", "onnx>=1.16"]
 
 [project.scripts]
 routed-train = "routed_trainer.train:main"
+
+# A build backend makes uv install the project itself, so the
+# `routed-train` script above exists (`uv run routed-train`).
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["routed_trainer"]

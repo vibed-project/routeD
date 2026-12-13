@@ -154,8 +154,21 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     }
     let feedback_sink: Option<Arc<dyn routed_feedback::FeedbackSink>> = match &args.feedback_dir {
         Some(dir) => {
-            let sink = routed_feedback::JsonlSink::spawn(dir)?;
-            tracing::info!(dir = %dir.display(), "feedback persistence enabled");
+            let rotation = routed_feedback::Rotation {
+                max_bytes: args.feedback_rotate_bytes,
+                max_age: (args.feedback_rotate_secs > 0)
+                    .then(|| std::time::Duration::from_secs(args.feedback_rotate_secs)),
+                keep: args.feedback_keep,
+            };
+            let sink = routed_feedback::JsonlSink::spawn_with_rotation(dir, rotation)?;
+            tracing::info!(
+                dir = %dir.display(),
+                rotate_bytes = rotation.max_bytes,
+                rotate_secs = args.feedback_rotate_secs,
+                keep = rotation.keep,
+                rotation = rotation.enabled(),
+                "feedback persistence enabled"
+            );
             Some(Arc::new(sink))
         }
         None => None,

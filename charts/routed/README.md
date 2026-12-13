@@ -24,6 +24,7 @@ helm install routed ./charts/routed --set mode=inline --set upstream=http://lite
 | `service.port` / `service.extprocPort` | `8080` / `9002` | HTTP and ext_proc gRPC ports |
 | `routing.enabled` / `routing.files` / `routing.existingConfigMap` | `false` | Routing resources mounted as a ConfigMap; the snapshot source for operator-less installs, ignored when `operator.enabled` is true |
 | `feedback.enabled` / `feedback.dir` | `false` / `/var/lib/routed/feedback` | Persist the decision journal and feedback (ADR-0018) on an emptyDir |
+| `feedback.rotate.maxBytes` / `maxAgeSeconds` / `keep` | `0` / `0` / `5` | Rotate the journal by size and age, keeping this many rotated files per stream (ADR-0025) |
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
 | `extraEnv` | `[]` | Extra environment variables for the router container |
 | `extraContainers` / `extraVolumes` | `[]` | Sidecars and volumes appended to the router pod |

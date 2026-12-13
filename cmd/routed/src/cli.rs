@@ -70,6 +70,18 @@ pub struct ServeArgs {
     /// (ADR-0018); unset disables persistence.
     #[arg(long, env = "ROUTED_FEEDBACK_DIR")]
     pub feedback_dir: Option<PathBuf>,
+    /// Rotate a feedback journal file before it would exceed this many bytes
+    /// (ADR-0025); 0 disables size-based rotation.
+    #[arg(long, env = "ROUTED_FEEDBACK_ROTATE_BYTES", default_value_t = 0)]
+    pub feedback_rotate_bytes: u64,
+    /// Rotate a non-empty feedback journal file after this many seconds;
+    /// 0 disables age-based rotation.
+    #[arg(long, env = "ROUTED_FEEDBACK_ROTATE_SECS", default_value_t = 0)]
+    pub feedback_rotate_secs: u64,
+    /// Rotated files kept per feedback journal stream (`<name>.1` newest).
+    #[arg(long, env = "ROUTED_FEEDBACK_KEEP", default_value_t = 5,
+          value_parser = clap::value_parser!(u32).range(1..))]
+    pub feedback_keep: u32,
     /// Maximum request body size in bytes.
     #[arg(long, env = "ROUTED_MAX_BODY_BYTES", default_value_t = 10 * 1024 * 1024)]
     pub max_body_bytes: usize,
