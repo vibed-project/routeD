@@ -71,6 +71,7 @@ Values worth knowing:
 | `feedback.enabled` | `false` | Persist the decision journal and feedback for offline training |
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
 | `extraContainers`, `extraVolumes` | `[]` | Sidecars and volumes appended to the router pod |
+| `extraVolumeMounts` | `[]` | Volume mounts for the router container, for volumes from `extraVolumes` |
 
 ## Configuration flow
 
@@ -300,6 +301,65 @@ verification. Scope is `oci://` only, since `https://` and `file://` have no
 standardised signature channel. See
 [ADR-0022](./adr/0022-cosign-artifact-verification.md) and
 [ADR-0016](./adr/0016-artifact-resolution-and-onnx-contract.md).
+
+### Private registries
+
+Set `ROUTED_REGISTRY_AUTH_FILE` to a Docker config JSON file to pull `oci://`
+artifacts from private repositories. It is the format `docker login` and
+`podman login` write, and the `.dockerconfigjson` key of a
+`kubernetes.io/dockerconfigjson` Secret, so an image pull secret works as is:
+
+```bash
+kubectl -n routed-system create secret docker-registry routed-model-registry \
+  --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
+```
+
+```yaml
+extraEnv:
+  - name: ROUTED_MODEL_CACHE
+    value: /var/cache/routed/models
+  - name: ROUTED_REGISTRY_AUTH_FILE
+    value: /var/run/routed-registry/.dockerconfigjson
+extraVolumes:
+  - name: model-cache
+    emptyDir: {}
+  - name: registry-auth
+    secret:
+      secretName: routed-model-registry
+extraVolumeMounts:
+  - name: model-cache
+    mountPath: /var/cache/routed/models
+  - name: registry-auth
+    mountPath: /var/run/routed-registry
+    readOnly: true
+```
+
+How it behaves:
+
+- Credentials are looked up by the registry host of the `oci://` URI,
+  including the port. A host without an entry is pulled anonymously, so
+  public artifacts keep working.
+- Entries need `auth` (base64 `user:password`) or `username` and `password`.
+  Credential helpers (`credsStore`, `credHelpers`) are never run, and entries
+  with only `identitytoken` or `registrytoken` are rejected with a
+  diagnostic. For registries with short-lived tokens (ECR), keep the Secret
+  refreshed with a controller, as for image pull secrets.
+- The file is read on every pull, so a rotated Secret applies to the next
+  pull without a restart.
+- It fails closed: when the variable is set but the file is missing or not
+  valid JSON, every `oci://` pull fails instead of falling back to anonymous
+  access.
+- Credentials only travel over HTTPS (loopback registries excepted), are not
+  forwarded on redirects, and never appear in logs or errors. They decide
+  whether a pull is allowed, not whether an artifact is trusted: the digest
+  pin and cosign verification apply unchanged.
+
+Give the credentials pull-only access to the model repositories: anyone who
+can read the router's Secrets or exec into its pod can read them.
+`routedctl models pull` honours the same variable, for example
+`ROUTED_REGISTRY_AUTH_FILE=~/.docker/config.json` when the login stored
+inline credentials. See
+[ADR-0023](./adr/0023-oci-registry-credentials.md).
 
 ## Supply chain
 

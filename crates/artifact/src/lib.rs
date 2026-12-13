@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Model artifact resolution (ADR-0016): digest-pinned `https://` / `http://`
-//! fetching and `file://` references, verified into a content-addressed
-//! cache. `oci://` is reserved and rejected until the artifact-signing work.
+//! fetching, `oci://` registry pulls by manifest digest (ADR-0019, optional
+//! cosign verification per ADR-0022, registry credentials per ADR-0023) and
+//! `file://` references, verified into a content-addressed cache.
 //!
 //! Artifacts are supply-chain sensitive: a swapped classifier can silently
 //! loosen routing. Remote fetches therefore always require a pinned
 //! `@sha256:<hex>` suffix, cache hits are re-verified before reuse, and
 //! downloads only enter the cache after their digest checks out.
 
+mod auth;
 pub mod cosign;
 mod oci;
 
@@ -138,6 +140,7 @@ pub fn parse(uri: &str) -> Result<ArtifactRef, FetchError> {
 pub struct Resolver {
     cache_dir: PathBuf,
     cosign: Option<cosign::CosignVerifier>,
+    registry_auth: Option<PathBuf>,
 }
 
 impl Resolver {
@@ -147,7 +150,17 @@ impl Resolver {
         Self {
             cache_dir,
             cosign: None,
+            registry_auth: None,
         }
+    }
+
+    /// Authenticate `oci://` pulls with the Docker config JSON at `path`
+    /// (ADR-0023). The file is read on every pull; hosts without an entry
+    /// stay anonymous, and an unreadable or invalid file fails the pull.
+    #[must_use]
+    pub fn with_registry_auth_file(mut self, path: PathBuf) -> Self {
+        self.registry_auth = Some(path);
+        self
     }
 
     /// Require cosign signatures on `oci://` artifacts, verified against
@@ -161,7 +174,9 @@ impl Resolver {
     }
 
     /// Resolver over `$ROUTED_MODEL_CACHE`, `~/.cache/routed/models`, or
-    /// `/var/cache/routed/models` in that order.
+    /// `/var/cache/routed/models` in that order, honouring
+    /// `ROUTED_ARTIFACT_COSIGN_PUB` (ADR-0022) and `ROUTED_REGISTRY_AUTH_FILE`
+    /// (ADR-0023).
     #[must_use]
     pub fn from_env() -> Self {
         let dir = std::env::var_os("ROUTED_MODEL_CACHE").map_or_else(
@@ -174,6 +189,11 @@ impl Resolver {
             PathBuf::from,
         );
         let mut resolver = Self::new(dir);
+        if let Some(path) = std::env::var_os("ROUTED_REGISTRY_AUTH_FILE") {
+            let path = PathBuf::from(path);
+            tracing::info!(file = %path.display(), "registry credentials for oci:// artifacts configured");
+            resolver.registry_auth = Some(path);
+        }
         if let Some(key_path) = std::env::var_os("ROUTED_ARTIFACT_COSIGN_PUB") {
             // Fail closed: a configured-but-broken trust root must not
             // silently disable verification.
@@ -251,6 +271,7 @@ impl Resolver {
                         &cached,
                         &self.cache_dir,
                         self.cosign.as_ref(),
+                        self.registry_auth.as_deref(),
                     )?;
                 } else {
                     self.fetch_verified(uri, &r.location, expected, &cached)?;
@@ -410,27 +431,51 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Minimal multi-request OCI registry mock: routes by path, optionally
-    /// demanding the anonymous Bearer token dance first.
+    /// How the registry mock authenticates.
+    #[derive(Clone, Copy)]
+    enum MockAuth {
+        /// No authentication.
+        Open,
+        /// Bearer challenge; the token endpoint serves anyone.
+        AnonymousBearer,
+        /// Bearer challenge; the token endpoint requires `user:pass` Basic.
+        BearerWithBasic,
+        /// Basic challenge on the registry itself, `user:pass`.
+        Basic,
+    }
+
+    /// `Basic base64("user:pass")`, lowercased for header matching.
+    const BASIC_USER_PASS: &str = "authorization: basic dxnlcjpwyxnz";
+
+    /// Minimal multi-request OCI registry mock: routes by path and enforces
+    /// `auth`. With `redirect_blob`, the blob is served through a 307 to
+    /// another path, and the returned flag records whether that redirected
+    /// request carried an `Authorization` header (it must not).
     fn serve_registry(
         manifest: Vec<u8>,
         blob: Vec<u8>,
         blob_digest: String,
-        require_auth: bool,
-    ) -> (String, std::thread::JoinHandle<()>) {
+        auth: MockAuth,
+        redirect_blob: bool,
+    ) -> (
+        String,
+        std::thread::JoinHandle<()>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
         use std::io::Write as _;
+        use std::sync::atomic::Ordering;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let manifest_digest = sha(&manifest);
+        let leaked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let leaked_in = leaked.clone();
         let handle = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
                 let mut buf = [0u8; 8192];
                 let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
                 let path = req.split_whitespace().nth(1).unwrap_or("").to_owned();
-                let authed = req.contains("authorization: Bearer test-token")
-                    || req.contains("Authorization: Bearer test-token");
                 let respond = |stream: &mut std::net::TcpStream,
                                status: &str,
                                headers: &str,
@@ -442,17 +487,42 @@ mod tests {
                     );
                     let _ = stream.write_all(body);
                 };
+                let authed = match auth {
+                    MockAuth::Open => true,
+                    MockAuth::AnonymousBearer | MockAuth::BearerWithBasic => {
+                        req.contains("authorization: bearer test-token")
+                    }
+                    MockAuth::Basic => req.contains(BASIC_USER_PASS),
+                };
                 if path.starts_with("/token") {
+                    if matches!(auth, MockAuth::BearerWithBasic) && !req.contains(BASIC_USER_PASS) {
+                        respond(&mut stream, "401 Unauthorized", "", b"{}");
+                    } else {
+                        respond(
+                            &mut stream,
+                            "200 OK",
+                            "content-type: application/json\r\n",
+                            br#"{"token":"test-token"}"#,
+                        );
+                    }
+                } else if path == "/redirected-blob" {
+                    if req.contains("authorization:") {
+                        leaked_in.store(true, Ordering::SeqCst);
+                    }
                     respond(
                         &mut stream,
                         "200 OK",
-                        "content-type: application/json\r\n",
-                        br#"{"token":"test-token"}"#,
+                        "content-type: application/octet-stream\r\n",
+                        &blob,
                     );
-                } else if require_auth && !authed {
-                    let challenge = format!(
-                        "www-authenticate: Bearer realm=\"http://{addr}/token\",service=\"reg\",scope=\"repository:models/m:pull\"\r\n"
-                    );
+                } else if !authed {
+                    let challenge = if matches!(auth, MockAuth::Basic) {
+                        "www-authenticate: Basic realm=\"reg\"\r\n".to_owned()
+                    } else {
+                        format!(
+                            "www-authenticate: Bearer realm=\"http://{addr}/token\",service=\"reg\",scope=\"repository:models/m:pull\"\r\n"
+                        )
+                    };
                     respond(&mut stream, "401 Unauthorized", &challenge, b"{}");
                 } else if path == format!("/v2/models/m/manifests/sha256:{manifest_digest}") {
                     respond(
@@ -462,19 +532,28 @@ mod tests {
                         &manifest,
                     );
                 } else if path == format!("/v2/models/m/blobs/sha256:{blob_digest}") {
-                    respond(
-                        &mut stream,
-                        "200 OK",
-                        "content-type: application/octet-stream\r\n",
-                        &blob,
-                    );
+                    if redirect_blob {
+                        respond(
+                            &mut stream,
+                            "307 Temporary Redirect",
+                            &format!("location: http://{addr}/redirected-blob\r\n"),
+                            b"",
+                        );
+                    } else {
+                        respond(
+                            &mut stream,
+                            "200 OK",
+                            "content-type: application/octet-stream\r\n",
+                            &blob,
+                        );
+                    }
                 } else {
                     respond(&mut stream, "404 Not Found", "", b"{}");
                     break; // unexpected path ends the mock
                 }
             }
         });
-        (format!("127.0.0.1:{}", addr.port()), handle)
+        (format!("127.0.0.1:{}", addr.port()), handle, leaked)
     }
 
     fn oci_fixture(layers: usize) -> (Vec<u8>, Vec<u8>, String) {
@@ -498,7 +577,8 @@ mod tests {
     fn oci_pull_verifies_manifest_and_layer() {
         let (manifest, blob, blob_digest) = oci_fixture(1);
         let manifest_digest = sha(&manifest);
-        let (addr, _h) = serve_registry(manifest, blob.clone(), blob_digest, false);
+        let (addr, _h, _) =
+            serve_registry(manifest, blob.clone(), blob_digest, MockAuth::Open, false);
         let dir = std::env::temp_dir().join(format!("routed-oci-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let resolver = Resolver::new(dir.clone());
@@ -515,7 +595,13 @@ mod tests {
     fn oci_pull_runs_the_anonymous_token_dance() {
         let (manifest, blob, blob_digest) = oci_fixture(1);
         let manifest_digest = sha(&manifest);
-        let (addr, _h) = serve_registry(manifest, blob.clone(), blob_digest, true);
+        let (addr, _h, _) = serve_registry(
+            manifest,
+            blob.clone(),
+            blob_digest,
+            MockAuth::AnonymousBearer,
+            false,
+        );
         let dir = std::env::temp_dir().join(format!("routed-oci-auth-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let resolver = Resolver::new(dir.clone());
@@ -525,12 +611,112 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    fn auth_file(name: &str, content: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "routed-oci-authfile-{name}-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    /// Pull through a registry with `auth`, credentials from `config`.
+    fn pull_with(
+        name: &str,
+        auth: MockAuth,
+        redirect_blob: bool,
+        config: Option<&str>,
+    ) -> (Result<Vec<u8>, FetchError>, Vec<u8>, bool) {
+        let (manifest, blob, blob_digest) = oci_fixture(1);
+        let manifest_digest = sha(&manifest);
+        let (addr, _h, leaked) =
+            serve_registry(manifest, blob.clone(), blob_digest, auth, redirect_blob);
+        let dir = std::env::temp_dir().join(format!("routed-oci-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut resolver = Resolver::new(dir.clone());
+        if let Some(config) = config {
+            let config = config.replace("ADDR", &addr);
+            resolver = resolver.with_registry_auth_file(auth_file(name, &config));
+        }
+        // Read the pulled bytes before the cache directory is removed.
+        let result = resolver
+            .resolve(&format!("oci://{addr}/models/m@sha256:{manifest_digest}"))
+            .map(|path| std::fs::read(path).unwrap());
+        let leaked = leaked.load(std::sync::atomic::Ordering::SeqCst);
+        std::fs::remove_dir_all(&dir).ok();
+        (result, blob, leaked)
+    }
+
+    const USER_PASS: &str = r#"{"auths":{"ADDR":{"username":"user","password":"pass"}}}"#;
+
+    #[test]
+    fn oci_pull_with_credentials_for_bearer_and_basic_registries() {
+        for (name, auth) in [
+            ("bearer", MockAuth::BearerWithBasic),
+            ("basic", MockAuth::Basic),
+        ] {
+            let (result, blob, _) = pull_with(name, auth, false, Some(USER_PASS));
+            let pulled = result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(pulled, blob);
+        }
+        // The `auth` field form, keyed with a scheme and path.
+        let (result, _, _) = pull_with(
+            "authfield",
+            MockAuth::BearerWithBasic,
+            false,
+            Some(r#"{"auths":{"http://ADDR/v2/":{"auth":"dXNlcjpwYXNz"}}}"#),
+        );
+        result.unwrap();
+    }
+
+    #[test]
+    fn oci_pull_without_or_with_wrong_credentials_fails() {
+        // No auth file: the token service refuses the anonymous request.
+        let (result, _, _) = pull_with("noauth", MockAuth::BearerWithBasic, false, None);
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("refused an anonymous token request"), "{err}");
+        // Basic registry, no entry for this host.
+        let (result, _, _) = pull_with(
+            "otherhost",
+            MockAuth::Basic,
+            false,
+            Some(r#"{"auths":{"ghcr.io":{"auth":"dXNlcjpwYXNz"}}}"#),
+        );
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("requires credentials"), "{err}");
+        // Wrong password: refused, and the error carries no secret.
+        let (result, _, _) = pull_with(
+            "wrong",
+            MockAuth::Basic,
+            false,
+            Some(r#"{"auths":{"ADDR":{"username":"user","password":"hunter2"}}}"#),
+        );
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("refused the configured credentials"), "{err}");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+
+    #[test]
+    fn broken_auth_file_fails_closed_even_for_open_registries() {
+        let (result, _, _) = pull_with("broken", MockAuth::Open, false, Some("{not json"));
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("not valid JSON"), "{err}");
+    }
+
+    #[test]
+    fn credentials_are_not_forwarded_on_blob_redirects() {
+        let (result, blob, leaked) =
+            pull_with("redirect", MockAuth::BearerWithBasic, true, Some(USER_PASS));
+        assert_eq!(result.unwrap(), blob);
+        assert!(!leaked, "authorization header followed the redirect");
+    }
+
     #[test]
     fn oci_rejects_multi_layer_and_wrong_digest_and_tags() {
         // Multi-layer artifact.
         let (manifest, blob, blob_digest) = oci_fixture(2);
         let manifest_digest = sha(&manifest);
-        let (addr, _h) = serve_registry(manifest, blob, blob_digest, false);
+        let (addr, _h, _) = serve_registry(manifest, blob, blob_digest, MockAuth::Open, false);
         let dir = std::env::temp_dir().join(format!("routed-oci-bad-{}", std::process::id()));
         let resolver = Resolver::new(dir.clone());
         let err = resolver
@@ -539,7 +725,13 @@ mod tests {
         assert!(err.to_string().contains("single-layer"), "{err}");
         // Digest pin mismatch: the mock 404s the unknown manifest.
         let (other_manifest, other_blob, other_digest) = oci_fixture(1);
-        let (addr2, _h2) = serve_registry(other_manifest, other_blob, other_digest, false);
+        let (addr2, _h2, _) = serve_registry(
+            other_manifest,
+            other_blob,
+            other_digest,
+            MockAuth::Open,
+            false,
+        );
         let err = resolver
             .resolve(&format!("oci://{addr2}/models/m@sha256:{}", "0".repeat(64)))
             .unwrap_err();

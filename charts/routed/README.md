@@ -27,6 +27,7 @@ helm install routed ./charts/routed --set mode=inline --set upstream=http://lite
 | `otlpEndpoint` | `""` | OTLP gRPC endpoint for trace export |
 | `extraEnv` | `[]` | Extra environment variables for the router container |
 | `extraContainers` / `extraVolumes` | `[]` | Sidecars and volumes appended to the router pod |
+| `extraVolumeMounts` | `[]` | Volume mounts for the router container (model cache, cosign key, registry credentials) |
 | `operator.enabled` | `false` | Deploy the operator |
 | `operator.distribution` | `grpc` | How the router receives snapshots: `grpc` stream or `configmap` file mount |
 | `operator.leaderElect` | `true` | Leader election for the operator |

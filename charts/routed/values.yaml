@@ -85,6 +85,11 @@ extraEnv: []
 # exporters) or add their own.
 extraContainers: []
 extraVolumes: []
+# Extra volume mounts for the router container, for volumes from
+# extraVolumes: a writable model cache, a cosign public key
+# (ROUTED_ARTIFACT_COSIGN_PUB) or registry credentials
+# (ROUTED_REGISTRY_AUTH_FILE). See docs/operations.md, "Model artifacts".
+extraVolumeMounts: []
 
 operator:
   # The operator reconciles routed.io CRDs into routing snapshots and
