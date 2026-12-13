@@ -16,8 +16,8 @@ Never runs in the request path.
 
    ```sh
    uv run routed-train \
-     --decisions feedback/decisions.jsonl \
-     --feedback feedback/feedback.jsonl \
+     --decisions feedback/decisions.jsonl* \
+     --feedback feedback/feedback.jsonl* \
      --snapshot snapshot.json \
      --out out/
    ```
