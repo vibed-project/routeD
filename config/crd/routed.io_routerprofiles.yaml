@@ -166,12 +166,34 @@ spec:
                 description: Security models.
                 properties:
                   injectionDetector:
-                    description: Injection detector.
+                    description: "Prompt-injection detector: a sequence-classification model (ADR-0027)."
                     nullable: true
                     properties:
+                      labels:
+                        description: |-
+                          Output classes in index order (the model's `id2label`). PII: `O` or an
+                          entity with an optional `B-` / `I-` / `E-` / `S-` / `L-` / `U-` prefix,
+                          mapped with `=` when the model's name differs (`B-PER=PERSON`,
+                          `B-ORG=O`). Injection: exactly one `INJECTION` class when the model
+                          outputs `logits`; empty when it outputs an `injection` probability.
+                        items:
+                          type: string
+                        type: array
+                      maxSequenceLength:
+                        default: 512
+                        description: Longer texts are split into windows of this many tokens.
+                        maximum: 8192.0
+                        minimum: 8.0
+                        type: integer
+                      tokenizerUri:
+                        description: Tokenizer artifact (a Hugging Face `tokenizer.json`, same URI forms).
+                        nullable: true
+                        type: string
                       type:
                         default: onnx
-                        description: Implementation type.
+                        description: |-
+                          Implementation type. Only `onnx` loads a model; `heuristic` and `stub`
+                          add nothing (the heuristics always run); `http` is not supported.
                         enum:
                         - onnx
                         - http
@@ -179,17 +201,41 @@ spec:
                         - stub
                         type: string
                       uri:
-                        description: Artifact location.
+                        description: |-
+                          Model artifact (`oci://...@sha256:...`, `https://...@sha256:...` or
+                          `file://...`).
                         nullable: true
                         type: string
                     type: object
                   piiDetector:
-                    description: PII detector.
+                    description: "PII detector: a token-classification model (ADR-0027)."
                     nullable: true
                     properties:
+                      labels:
+                        description: |-
+                          Output classes in index order (the model's `id2label`). PII: `O` or an
+                          entity with an optional `B-` / `I-` / `E-` / `S-` / `L-` / `U-` prefix,
+                          mapped with `=` when the model's name differs (`B-PER=PERSON`,
+                          `B-ORG=O`). Injection: exactly one `INJECTION` class when the model
+                          outputs `logits`; empty when it outputs an `injection` probability.
+                        items:
+                          type: string
+                        type: array
+                      maxSequenceLength:
+                        default: 512
+                        description: Longer texts are split into windows of this many tokens.
+                        maximum: 8192.0
+                        minimum: 8.0
+                        type: integer
+                      tokenizerUri:
+                        description: Tokenizer artifact (a Hugging Face `tokenizer.json`, same URI forms).
+                        nullable: true
+                        type: string
                       type:
                         default: onnx
-                        description: Implementation type.
+                        description: |-
+                          Implementation type. Only `onnx` loads a model; `heuristic` and `stub`
+                          add nothing (the heuristics always run); `http` is not supported.
                         enum:
                         - onnx
                         - http
@@ -197,7 +243,9 @@ spec:
                         - stub
                         type: string
                       uri:
-                        description: Artifact location.
+                        description: |-
+                          Model artifact (`oci://...@sha256:...`, `https://...@sha256:...` or
+                          `file://...`).
                         nullable: true
                         type: string
                     type: object

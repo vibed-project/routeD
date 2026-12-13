@@ -22,6 +22,17 @@ spec:
     calibration:
       "0.7": 0.41
       "0.8": 0.58
+  # Detector models (ADR-0027) only add findings to the heuristics. Labels are
+  # the model's id2label in order; `=` maps a model class to a routeD entity.
   security:
-    piiDetector: { type: onnx, uri: "oci://ghcr.io/vibed-project/routed-models/pii:0.1.0" }
-    injectionDetector: { type: onnx, uri: "oci://ghcr.io/vibed-project/routed-models/injection:0.1.0" }
+    piiDetector:
+      type: onnx
+      uri: "oci://ghcr.io/vibed-project/routed-models/pii:0.1.0"
+      tokenizerUri: "oci://ghcr.io/vibed-project/routed-models/pii-tokenizer:0.1.0"
+      labels: [O, B-PER=PERSON, I-PER=PERSON, B-LOC=ADDRESS, I-LOC=ADDRESS, B-ORG=O, I-ORG=O, B-MISC=O, I-MISC=O]
+      maxSequenceLength: 512
+    injectionDetector:
+      type: onnx
+      uri: "oci://ghcr.io/vibed-project/routed-models/injection:0.1.0"
+      tokenizerUri: "oci://ghcr.io/vibed-project/routed-models/injection-tokenizer:0.1.0"
+      labels: [SAFE, INJECTION]

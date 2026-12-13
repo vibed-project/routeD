@@ -55,7 +55,8 @@ ADR-0016, heuristics floor the model), `classifier.tokenizerUri` in the CRD,
 `make onnx` (fetches `libonnxruntime.so`, gates p95 < 30 ms under
 `ROUTED_PERF=1`), classifier criterion benches, committed test fixtures
 (regenerable via `trainer/scripts/make_classifier_fixture.py`). Dedicated
-PII / injection detector models ride the same plumbing later (ADR-0016).
+PII / injection detector models followed (ADR-0027, `crates/classify`
+`detect.rs` / `onnx_detect.rs`).
 
 Done additionally: phase 5 ext_proc ingress (`crates/ingress-extproc`,
 ADR-0017): `routed serve --mode extproc` serves the Envoy `ext_proc` v3
@@ -93,8 +94,9 @@ Private-registry credentials for `oci://` artifacts
 `extraVolumeMounts` followed.
 
 In scope now: maintenance. The threat model's known gaps are closed
-(`failurePolicy: Fail` guidance in `docs/operations.md`, ADR-0023). Dedicated
-PII / injection detector models stay deferred (ADR-0016).
+(`failurePolicy: Fail` guidance in `docs/operations.md`, ADR-0023), and the
+deferred items are done: certificate reload (ADR-0026) and dedicated PII /
+injection detector models (ADR-0027).
 
 ## Invariants
 

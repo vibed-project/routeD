@@ -385,8 +385,9 @@ loosen a hard constraint. Feedback is unauthenticated by default; see
 
 ## Model artifacts
 
-Classifier, embedder and learned-router artifacts are referenced by URI from
-`RouterProfile` and resolved into a content-addressed cache:
+Classifier, embedder, learned-router and detector artifacts (models and
+tokenizers) are referenced by URI from `RouterProfile` and resolved into a
+content-addressed cache:
 
 | Scheme | Trust |
 |--------|-------|

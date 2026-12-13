@@ -7,6 +7,7 @@
 //! hash. No I/O crates. YAML parsing lives in [`load`]; reading files is the
 //! caller's job.
 
+mod detector;
 pub mod load;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -274,6 +275,18 @@ pub fn compile(input: &CompileInput) -> Result<(Snapshot, CompileReport), Compil
                 );
             }
         }
+        let pii_detector = detector::compile(
+            &mut report,
+            &pname,
+            detector::Kind::Pii,
+            s.security.pii_detector.as_ref(),
+        );
+        let injection_detector = detector::compile(
+            &mut report,
+            &pname,
+            detector::Kind::Injection,
+            s.security.injection_detector.as_ref(),
+        );
         profiles.insert(
             name.clone(),
             CompiledProfile {
@@ -292,6 +305,8 @@ pub fn compile(input: &CompileInput) -> Result<(Snapshot, CompileReport), Compil
                     .as_ref()
                     .map(|l| l.calibration.clone())
                     .unwrap_or_default(),
+                pii_detector: pii_detector.clone(),
+                injection_detector: injection_detector.clone(),
                 pii_detector_uri: s.security.pii_detector.as_ref().and_then(|a| a.uri.clone()),
                 injection_detector_uri: s
                     .security

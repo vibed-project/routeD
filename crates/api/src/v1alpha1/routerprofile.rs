@@ -136,25 +136,47 @@ pub struct LearnedRouterSpec {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct SecuritySpec {
-    /// PII detector.
+    /// PII detector: a token-classification model (ADR-0027).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pii_detector: Option<ArtifactRef>,
-    /// Injection detector.
+    pub pii_detector: Option<DetectorSpec>,
+    /// Prompt-injection detector: a sequence-classification model (ADR-0027).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub injection_detector: Option<ArtifactRef>,
+    pub injection_detector: Option<DetectorSpec>,
 }
 
-/// Reference to a model artifact.
+/// A detector model (ADR-0027). Loaded when `type: onnx`, `uri` and
+/// `tokenizerUri` are set (and `labels` for the PII detector); it can only
+/// add findings to what the heuristics report.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
-pub struct ArtifactRef {
-    /// Implementation type.
+pub struct DetectorSpec {
+    /// Implementation type. Only `onnx` loads a model; `heuristic` and `stub`
+    /// add nothing (the heuristics always run); `http` is not supported.
     #[serde(rename = "type", default)]
     pub type_: ArtifactType,
-    /// Artifact location.
+    /// Model artifact (`oci://...@sha256:...`, `https://...@sha256:...` or
+    /// `file://...`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uri: Option<String>,
+    /// Tokenizer artifact (a Hugging Face `tokenizer.json`, same URI forms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokenizer_uri: Option<String>,
+    /// Output classes in index order (the model's `id2label`). PII: `O` or an
+    /// entity with an optional `B-` / `I-` / `E-` / `S-` / `L-` / `U-` prefix,
+    /// mapped with `=` when the model's name differs (`B-PER=PERSON`,
+    /// `B-ORG=O`). Injection: exactly one `INJECTION` class when the model
+    /// outputs `logits`; empty when it outputs an `injection` probability.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// Longer texts are split into windows of this many tokens.
+    #[serde(default = "default_max_sequence_length")]
+    #[schemars(range(min = 8, max = 8192))]
+    pub max_sequence_length: u32,
+}
+
+fn default_max_sequence_length() -> u32 {
+    512
 }
 
 /// Cost model parameters.
