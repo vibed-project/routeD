@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::unwrap_used)]
 
+use std::fmt::Write as _;
+
 use super::*;
 use crate::load::{into_input, parse_documents};
 
@@ -248,4 +250,50 @@ fn block_scalars_containing_separators_parse() {
     let text = "apiVersion: routed.io/v1alpha1\nkind: DataClass\nmetadata: {name: x, namespace: ai}\nspec:\n  rank: 1\n  description: |\n    first\n    ---\n    second\n";
     let docs = parse_documents(text).unwrap();
     assert_eq!(docs.len(), 1);
+}
+
+const DC: &str = "apiVersion: routed.io/v1alpha1\nkind: DataClass\nmetadata: {name: x, namespace: ai}\nspec: {rank: 1}\n";
+
+#[test]
+fn empty_documents_and_json_input_parse() {
+    let text = format!("---\n---\n{DC}---\n# only a comment\n---\n{DC}");
+    assert_eq!(parse_documents(&text).unwrap().len(), 2);
+    let json = r#"{"apiVersion":"routed.io/v1alpha1","kind":"DataClass","metadata":{"name":"x","namespace":"ai"},"spec":{"rank":1}}"#;
+    assert_eq!(parse_documents(json).unwrap().len(), 1);
+    assert!(parse_documents("").unwrap().is_empty());
+}
+
+#[test]
+fn yaml_1_1_scalars_stay_strings() {
+    // YAML 1.2 core schema, as with the previous parser: `yes`, `on`, `no`,
+    // `0755` and `1_000` are strings, so a header value or label spelled that
+    // way is not turned into a boolean or number and rejected.
+    let text = "apiVersion: routed.io/v1alpha1\nkind: DataClass\nmetadata: {name: x, namespace: ai}\nspec: {rank: 1, detection: {headerValues: [yes, on, no, 0755, 1_000]}}\n";
+    let docs = parse_documents(text).unwrap();
+    let load::Resource::DataClass(dc) = &docs[0] else {
+        panic!("expected a DataClass");
+    };
+    assert_eq!(
+        dc.spec.detection.header_values,
+        ["yes", "on", "no", "0755", "1_000"]
+    );
+}
+
+#[test]
+fn syntax_errors_duplicate_keys_and_alias_bombs_are_rejected() {
+    assert!(matches!(
+        parse_documents("kind: [unclosed\n"),
+        Err(load::LoadError::Syntax(_))
+    ));
+    let dup = "apiVersion: routed.io/v1alpha1\nkind: DataClass\nkind: DataClass\nmetadata: {name: x}\nspec: {rank: 1}\n";
+    assert!(parse_documents(dup).is_err());
+    // Exponential alias expansion must hit the parser's limits, not memory.
+    let mut bomb = String::from("a: &a [x, x, x, x, x, x, x, x, x, x]\n");
+    for i in 1..12 {
+        let prev = (b'a' + i - 1) as char;
+        let cur = (b'a' + i) as char;
+        let refs = vec![format!("*{prev}"); 10].join(", ");
+        writeln!(bomb, "{cur}: &{cur} [{refs}]").unwrap();
+    }
+    assert!(parse_documents(&bomb).is_err());
 }

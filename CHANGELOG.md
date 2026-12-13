@@ -17,6 +17,19 @@ minor versions may still break APIs.
   not be spread across nodes through chart values before, which the
   `failurePolicy: Fail` guidance asks for.
 
+### Changed
+
+- Policy YAML is parsed with `serde-saphyr` (pure Rust, no `unsafe`) in place
+  of `serde_yaml_ng`, which pulled in the unmaintained `unsafe-libyaml`
+  (RUSTSEC-2024-0449; its `cargo deny` exception is gone). Scalars resolve as
+  before (YAML 1.2 core schema: `yes` and `on` stay strings), and every
+  example and sample compiles to a byte-identical snapshot. Visible
+  differences: syntax errors show line, column and a source excerpt; a
+  leading UTF-8 byte-order mark is accepted; YAML merge keys (`<<:`) work, as
+  they do in `kubectl`; "document N" in schema errors counts non-empty
+  documents only. Alias expansion and document size are bounded by the
+  parser's budget.
+
 ## [0.1.6] - 2026-12-13
 
 A security release: in v0.1.5 and earlier, an `X-Routed-Data-Class` hint

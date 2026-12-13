@@ -110,7 +110,7 @@ spec:
                     additionalProperties:
                       format: double
                       type: number
-                    description: 'Conversion rates to EUR keyed by currency code (for example `USD: 0.92`).'
+                    description: "Conversion rates to EUR keyed by currency code (for example `USD: 0.92`)."
                     type: object
                 type: object
               embedder:

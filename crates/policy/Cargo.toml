@@ -11,7 +11,7 @@ description = "Policy compiler: validates and cross-references CRDs and produces
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml_ng.workspace = true
+serde-saphyr.workspace = true
 thiserror.workspace = true
 routed-api.workspace = true
 routed-snapshot.workspace = true

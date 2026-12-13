@@ -136,7 +136,7 @@ spec:
                     minimum: 0.0
                     type: number
                   profile:
-                    description: '`RouterProfile` name.'
+                    description: "`RouterProfile` name."
                     nullable: true
                     type: string
                 type: object
