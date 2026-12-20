@@ -9,6 +9,20 @@ The shortest path from nothing to a routing decision. Everything below is run
 against the same small configuration, first offline with the CLI, then through
 each of the two ingress modes.
 
+:::tip See it work first
+The [stack demo](https://vibed.run/docs/getting-started/try-the-stack)
+has a chapter for routeD. The cheapest model by default, EU models only for personal data, and a
+blocked prompt injection. The model is scripted, so you need no API key.
+
+```bash
+git clone https://github.com/vibed-project/vibeD.git
+vibeD/demo/demo.sh up routed
+vibeD/demo/demo.sh down    # removes it again
+```
+
+It needs Podman or Docker with Compose, curl and jq.
+:::
+
 ## What you need
 
 | Path | Requirement |
