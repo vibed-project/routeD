@@ -1,0 +1,33 @@
+[package]
+name = "routed-authn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Offline verification of hiveD Run tokens (PASETO v4.public) and the key set that signs them."
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+ring.workspace = true
+base64ct.workspace = true
+sha2.workspace = true
+hex.workspace = true
+time.workspace = true
+ureq.workspace = true
+rustls.workspace = true
+
+[features]
+# Token minting helpers for tests in dependent crates.
+test-util = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[lints]
+workspace = true

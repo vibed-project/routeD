@@ -526,9 +526,58 @@ before any body is read, returning the standard OpenAI error envelope on
 denial. `/healthz`, `/readyz` and `/metrics` stay open for probes and scrapers.
 
 End-user traffic is not authenticated here by design: those credentials belong
-to the gateway behind the router, as do rate limiting and quotas. See
+to the gateway behind the router, as do rate limiting and quotas. The one
+exception is opt-in: in a hiveD stack the forwarding path can require a Run
+token ([below](#run-tokens-on-the-forwarding-path)). See
 [ADR-0020](./adr/0020-decision-api-authentication-seam.md) and
 [ADR-0001](./adr/0001-decision-layer-not-gateway.md).
+
+## Run tokens on the forwarding path
+
+In a hiveD stack, routeD can require that every model call carries a Run
+(ADR-0028). It is off by default: a standalone router needs none of this and
+behaves as before.
+
+Give the router the Keeper's public keys, either by URL or from a file:
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--run-token-keys-url` | `ROUTED_RUN_TOKEN_KEYS_URL` | The Keeper's `https://<keeper>/.well-known/hived-keys.json` |
+| `--run-token-keys-file` | `ROUTED_RUN_TOKEN_KEYS_FILE` | One hex public key per line (hiveD's `HIVED_TRUSTED_KEYS_FILE` format), or a copy of `hived-keys.json`; re-read on the refresh interval, so a mounted `ConfigMap` rotates without a restart |
+| `--run-token-hive` | `ROUTED_RUN_TOKEN_HIVE` | Accept tokens of this hive only (recommended) |
+| `--run-token-keys-refresh-secs` | `ROUTED_RUN_TOKEN_KEYS_REFRESH_SECS` | Refresh interval, default 300; 0 disables it |
+| `--upstream-authorization-file` | `ROUTED_UPSTREAM_AUTHORIZATION_FILE` | The key routeD sends the gateway as `Authorization: Bearer <key>` |
+
+With the Helm chart, set them through `extraEnv` (and `extraVolumes` for a
+key file). Either key source turns the check on, and the router refuses to
+start if the keys cannot be read.
+
+What changes:
+
+- A request without a valid token gets `401` with the OpenAI error envelope.
+  The token must be a Keeper-signed PASETO v4.public Run token with
+  `iss: hived-keeper`, `use: run`, `aud: routed`, a valid `exp` and `nbf`
+  (60 seconds of skew), and a key the router trusts. Refusals appear in
+  `routed_requests_rejected_total{name="unauthenticated"}` and as one `warn`
+  log line with the reason class, never the token.
+- Each decision names the caller: `caller` in the decision JSON, the
+  decision journal and the span (`routed.caller.hive`, `.colony`, `.run`,
+  `.attempt`, `.agent`), and `hive`, `colony`, `run`, `attempt` on the
+  `routed.decision` log line. These are not metric labels.
+- The caller's `Authorization` header is not forwarded: it is routeD's
+  credential. If the gateway needs a key, set `--upstream-authorization-file`.
+- `/healthz`, `/readyz`, `/metrics`, `/v1/decide` and `/v1/feedback` are
+  unchanged.
+- Inline mode only. `--mode extproc` refuses to start with a key source set;
+  authenticate at Envoy there.
+
+Rotation: the Keeper publishes the old key until its tokens expire. A token
+that names an unknown key makes the router fetch early (at most every 15
+seconds), so a new key is picked up without waiting for the interval. A
+failed refresh keeps the previous keys. There is no per-token revocation; to
+cut access early, remove the signing key from the Keeper's key set.
+Tokens are bearer secrets, so put TLS in front of the router for any hop that
+leaves a host.
 
 ## Operational checklist
 

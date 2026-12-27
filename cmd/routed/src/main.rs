@@ -177,7 +177,20 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
         }
         None => None,
     };
+    let run_tokens = run_token_authenticator(&args)?;
+    let upstream_authorization = upstream_authorization(&args)?;
+    // Refuse rather than start with a setting that silently does nothing.
+    anyhow::ensure!(
+        args.mode != Mode::Extproc || upstream_authorization.is_none(),
+        "--upstream-authorization-file applies to --mode inline only"
+    );
     let finish_state = move |mut state: AppState| {
+        if let Some(a) = run_tokens {
+            state = state.with_forward_authenticator(a);
+        }
+        if let Some(v) = upstream_authorization {
+            state = state.with_upstream_authorization(v);
+        }
         if let Some(p) = predictor {
             state = state.with_predictor(p);
         }
@@ -251,6 +264,64 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     }
     telemetry.shutdown();
     Ok(())
+}
+
+/// The Run-token authenticator, when key sources are configured (ADR-0028).
+/// Startup fails if the keys cannot be read: a router asked to verify tokens
+/// must not come up unable to.
+fn run_token_authenticator(
+    args: &cli::ServeArgs,
+) -> anyhow::Result<Option<Arc<dyn routed_ingress_inline::authn::Authenticator>>> {
+    use routed_authn::{KeySources, KeyStore, RunTokenVerifier};
+    if args.run_token_keys_file.is_none() && args.run_token_keys_url.is_none() {
+        anyhow::ensure!(
+            args.run_token_hive.is_none(),
+            "--run-token-hive needs --run-token-keys-file or --run-token-keys-url"
+        );
+        return Ok(None);
+    }
+    anyhow::ensure!(
+        args.mode != Mode::Extproc,
+        "run-token authentication applies to --mode inline only; in extproc mode authenticate at Envoy"
+    );
+    let store = KeyStore::load(KeySources {
+        file: args.run_token_keys_file.clone(),
+        url: args.run_token_keys_url.clone(),
+    })
+    .map_err(|e| anyhow::anyhow!("run-token keys: {e}"))?;
+    tracing::info!(
+        keys = store.current().len(),
+        hive = args.run_token_hive.as_deref().unwrap_or("any"),
+        refresh_secs = args.run_token_keys_refresh_secs,
+        "forwarding path requires a hiveD run token"
+    );
+    if args.run_token_keys_refresh_secs > 0 {
+        tokio::spawn(Arc::clone(&store).run_refresher(
+            Duration::from_secs(args.run_token_keys_refresh_secs),
+            Duration::from_secs(15),
+        ));
+    }
+    let verifier = RunTokenVerifier::new(store, args.run_token_hive.clone());
+    Ok(Some(
+        routed_ingress_inline::authn::RunTokenAuthenticator::new(verifier),
+    ))
+}
+
+/// `Authorization: Bearer <key>` for the upstream gateway, from a file.
+fn upstream_authorization(
+    args: &cli::ServeArgs,
+) -> anyhow::Result<Option<axum::http::HeaderValue>> {
+    let Some(path) = &args.upstream_authorization_file else {
+        return Ok(None);
+    };
+    let key = std::fs::read_to_string(path)
+        .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
+    let key = key.trim();
+    anyhow::ensure!(!key.is_empty(), "{} is empty", path.display());
+    // The error must not echo the key.
+    let value = axum::http::HeaderValue::from_str(&format!("Bearer {key}"))
+        .map_err(|_| anyhow::anyhow!("{} does not hold a valid header value", path.display()))?;
+    Ok(Some(value))
 }
 
 async fn shutdown_signal() {

@@ -43,6 +43,14 @@ heuristics find (risk = max(model, heuristics), ADR-0016), and a degraded
 classifier triggers the policy fallback, never a permissive guess
 (ADR-0006).
 
+Optional: the forwarding path can require a hiveD Run token (ADR-0028),
+verified offline against the Keeper's public keys. It cuts off callers with
+no Run, names the hive, Colony and Run in each decision, and keeps the token
+from the gateway. Residual: tokens are bearer secrets valid until `exp`
+(there is no per-token revocation; remove the signing key to revoke), the
+policy hint headers `X-Routed-Tenant` / `X-Routed-Agent` are still chosen by
+the caller, and ext_proc mode does not verify tokens (authenticate at Envoy).
+
 Residual: a caller who can freely rephrase prompts can steer the *task*
 classification (e.g. phrase everything as "chat"); policies must not treat
 task labels as a security boundary. Data classes with header/PII detection

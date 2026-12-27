@@ -100,6 +100,31 @@ pub struct ServeArgs {
     /// Forward every non-decision path to the upstream (default: only /v1/*).
     #[arg(long, env = "ROUTED_PASSTHROUGH_ALL", default_value_t = false)]
     pub passthrough_all: bool,
+    /// Require a hiveD Run token on the forwarding path, verified offline
+    /// against the public keys in this file (one hex key per line, or the
+    /// Keeper's `hived-keys.json`). Re-read on the refresh interval. Off unless
+    /// this or `--run-token-keys-url` is set (ADR-0028).
+    #[arg(long, env = "ROUTED_RUN_TOKEN_KEYS_FILE")]
+    pub run_token_keys_file: Option<std::path::PathBuf>,
+    /// Fetch the Keeper's public keys from this URL
+    /// (`https://<keeper>/.well-known/hived-keys.json`) and require a Run token.
+    #[arg(long, env = "ROUTED_RUN_TOKEN_KEYS_URL")]
+    pub run_token_keys_url: Option<String>,
+    /// Accept Run tokens of this hive only.
+    #[arg(long, env = "ROUTED_RUN_TOKEN_HIVE")]
+    pub run_token_hive: Option<String>,
+    /// Seconds between key refreshes (0 disables the background refresh).
+    #[arg(
+        long,
+        env = "ROUTED_RUN_TOKEN_KEYS_REFRESH_SECS",
+        default_value_t = 300
+    )]
+    pub run_token_keys_refresh_secs: u64,
+    /// File holding the API key routeD presents to the upstream gateway as
+    /// `Authorization: Bearer <key>`, replacing the caller's header. Read once
+    /// at startup.
+    #[arg(long, env = "ROUTED_UPSTREAM_AUTHORIZATION_FILE")]
+    pub upstream_authorization_file: Option<std::path::PathBuf>,
     /// Salt for prompt hashes.
     #[arg(
         long,

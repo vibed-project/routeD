@@ -228,6 +228,27 @@ pub struct Classification {
     pub pii_entities: BTreeSet<PiiEntity>,
 }
 
+/// Who asked, as established by a verified hiveD Run token (ADR-0028).
+///
+/// Absent unless the forwarding path requires Run tokens, so decisions made
+/// by a standalone router are byte-for-byte what they were. It carries
+/// identifiers only: no token, no person, no request content.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Caller {
+    /// The hive that issued the token.
+    pub hive: String,
+    /// The Colony the Run belongs to.
+    pub colony: String,
+    /// The Run.
+    pub run: String,
+    /// The Run attempt.
+    pub attempt: u32,
+    /// The agent the Run executes, when the token names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
 /// The decision. Identical JSON in `routedctl explain`, the
 /// `X-Routed-Decision` header and the `routed.decision` span.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -294,6 +315,9 @@ pub struct Decision {
     /// Whether the request asked for a dry run.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
+    /// Who asked, when the caller was authenticated with a Run token (ADR-0028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller: Option<Caller>,
 }
 
 impl Decision {
@@ -328,6 +352,7 @@ impl Decision {
             degraded: findings.degraded.clone(),
             notes: Vec::new(),
             dry_run: input.hints.dry_run,
+            caller: None,
         }
     }
 

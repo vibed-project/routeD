@@ -923,6 +923,7 @@ impl routed_ingress_inline::authn::Authenticator for BearerGate {
             Some("Bearer good-token") => AuthDecision::Allow(Identity {
                 subject: "tester".into(),
                 groups: vec!["platform".into()],
+                caller: None,
             }),
             Some(_) => AuthDecision::Deny {
                 status: 403,

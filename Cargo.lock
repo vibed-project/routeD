@@ -3155,6 +3155,7 @@ dependencies = [
  "axum",
  "clap",
  "futures-util",
+ "routed-authn",
  "routed-classify",
  "routed-feedback",
  "routed-ingress-extproc",
@@ -3194,6 +3195,24 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
+name = "routed-authn"
+version = "0.1.8"
+dependencies = [
+ "base64ct",
+ "hex",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "time",
+ "tokio",
  "tracing",
  "ureq",
 ]
@@ -3304,6 +3323,7 @@ dependencies = [
  "indexmap",
  "opentelemetry",
  "rand 0.10.5",
+ "routed-authn",
  "routed-classify",
  "routed-decision",
  "routed-feedback",
@@ -3317,10 +3337,12 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
  "tracing-opentelemetry",
+ "tracing-subscriber",
  "ulid",
 ]
 
