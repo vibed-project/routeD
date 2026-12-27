@@ -108,8 +108,14 @@ impl AppState {
         telemetry: Arc<Telemetry>,
         config: Config,
     ) -> anyhow::Result<Self> {
+        // The *ring* provider, like the rest of routeD (two providers in one
+        // process leave rustls without a default). rustls 0.23.49 deprecates it
+        // for lack of post-quantum key exchange; moving off it is a separate
+        // decision (see `routed-artifact`'s `ureq_tls`).
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
         let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_webpki_roots()
+            .with_provider_and_webpki_roots(provider)?
             .https_or_http()
             .enable_http1()
             .enable_http2()
