@@ -140,6 +140,21 @@ pub struct ServeArgs {
     /// File holding the bearer credential routeD presents to the PDP.
     #[arg(long, env = "ROUTED_PDP_CREDENTIAL_FILE")]
     pub pdp_credential_file: Option<std::path::PathBuf>,
+    /// SPIFFE Workload API socket (`unix:///run/spiffe/sockets/agent.sock` or a
+    /// path). With `--spiffe-trust-domain` and `--spiffe-allowed-ids` the
+    /// inline ingress serves over mTLS with the X.509-SVID and authorizes
+    /// callers by SPIFFE ID (ADR-0029).
+    #[arg(long, env = "ROUTED_SPIFFE_SOCKET")]
+    pub spiffe_socket: Option<String>,
+    /// The SPIFFE trust domain (for example `example.org`).
+    #[arg(long, env = "ROUTED_SPIFFE_TRUST_DOMAIN")]
+    pub spiffe_trust_domain: Option<String>,
+    /// Exact SPIFFE IDs allowed to call, comma separated, all in the trust domain.
+    #[arg(long, env = "ROUTED_SPIFFE_ALLOWED_IDS", value_delimiter = ',')]
+    pub spiffe_allowed_ids: Vec<String>,
+    /// Seconds to wait for the first X.509-SVID at startup.
+    #[arg(long, env = "ROUTED_SPIFFE_READY_TIMEOUT_SECS", default_value_t = 30)]
+    pub spiffe_ready_timeout_secs: u64,
     /// Salt for prompt hashes.
     #[arg(
         long,

@@ -439,6 +439,9 @@ impl Telemetry {
             span.set_attribute("routed.pdp.denied", p.denied.join(","));
             span.set_attribute("routed.pdp.cached", p.cached);
         }
+        if let Some(id) = &d.spiffe_id {
+            span.set_attribute("routed.caller.spiffe_id", id.clone());
+        }
         if let Some(h) = prompt_hash {
             span.set_attribute("routed.prompt.hash", h.to_owned());
         }
@@ -463,6 +466,8 @@ impl Telemetry {
             attempt = d.caller.as_ref().map(|c| c.attempt),
             pdp = d.pdp.as_ref().map(|p| p.result.as_str()),
             pdp_reason = d.pdp.as_ref().and_then(|p| p.reason.as_deref()),
+            // Only present for a SPIFFE-authenticated caller (ADR-0029); `None` records nothing.
+            spiffe_id = d.spiffe_id.as_deref(),
             latency_ms = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX),
             "decision"
         );
@@ -504,6 +509,7 @@ mod tests {
             dry_run: false,
             caller: None,
             pdp: None,
+            spiffe_id: None,
         };
         t.record_decision(&decision, Duration::from_millis(1), None, "decide");
         let text = t.encode_metrics().unwrap_or_default();

@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+// The subset of the SPIFFE Workload API routeD uses
+// (https://github.com/spiffe/go-spiffe/blob/main/v2/proto/spiffe/workload/workload.proto).
+// The service has no package, which gives the wire paths
+// /SpiffeWorkloadAPI/FetchX509SVID and /SpiffeWorkloadAPI/FetchJWTBundles.
+syntax = "proto3";
+
+service SpiffeWorkloadAPI {
+  rpc FetchX509SVID(X509SVIDRequest) returns (stream X509SVIDResponse);
+  rpc FetchJWTBundles(JWTBundlesRequest) returns (stream JWTBundlesResponse);
+}
+
+message X509SVIDRequest {}
+
+message X509SVIDResponse {
+  repeated X509SVID svids = 1;
+  repeated bytes crl = 2;
+  map<string, bytes> federated_bundles = 3;
+}
+
+message X509SVID {
+  string spiffe_id = 1;
+  // ASN.1 DER certificate chain, leaf first, concatenated.
+  bytes x509_svid = 2;
+  // PKCS#8 DER private key.
+  bytes x509_svid_key = 3;
+  // ASN.1 DER trust bundle (root CAs), concatenated.
+  bytes bundle = 4;
+  string hint = 5;
+}
+
+message JWTBundlesRequest {}
+
+message JWTBundlesResponse {
+  // Trust domain to its JWKS document.
+  map<string, bytes> bundles = 1;
+}

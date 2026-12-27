@@ -96,10 +96,15 @@ pub async fn metrics(State(state): State<Arc<AppState>>) -> Response {
 /// `POST /v1/feedback` (ingestion lands fully in phase 6; events are logged now).
 pub async fn feedback(
     State(state): State<Arc<AppState>>,
+    peer: Option<axum::Extension<crate::authn::Peer>>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response {
-    if let crate::authn::AuthDecision::Deny { status, reason } = state.authn.authenticate(&headers)
+    let peer = peer.map(|p| p.0).unwrap_or_default();
+    if let crate::authn::AuthDecision::Deny { status, reason } =
+        state
+            .authn
+            .authenticate_peer(&headers, &peer, crate::authn::Scope::Decision)
     {
         return crate::errors::auth_denied(status, &reason);
     }
@@ -346,6 +351,7 @@ pub async fn decide_bytes_as(
         decision.notes.push(format!("ignored header {ignored}"));
     }
     decision.caller = identity.and_then(|i| i.caller.clone());
+    decision.spiffe_id = identity.and_then(|i| i.spiffe_id.clone());
     if let Some(p) = pdp {
         crate::pdp::annotate(&mut decision, p);
     }
@@ -379,11 +385,21 @@ pub async fn decide_bytes_as(
 /// `POST /v1/decide`: returns the decision JSON, never forwards.
 #[tracing::instrument(name = "routed.decision", skip_all, fields(routed.mode = "decide"))]
 pub async fn decide(State(state): State<Arc<AppState>>, req: Request) -> Response {
-    if let crate::authn::AuthDecision::Deny { status, reason } =
-        state.authn.authenticate(req.headers())
-    {
-        return crate::errors::auth_denied(status, &reason);
-    }
+    let peer = req
+        .extensions()
+        .get::<crate::authn::Peer>()
+        .cloned()
+        .unwrap_or_default();
+    let spiffe_id =
+        match state
+            .authn
+            .authenticate_peer(req.headers(), &peer, crate::authn::Scope::Decision)
+        {
+            crate::authn::AuthDecision::Allow(identity) => identity.spiffe_id,
+            crate::authn::AuthDecision::Deny { status, reason } => {
+                return crate::errors::auth_denied(status, &reason);
+            }
+        };
     let limit = state.config.max_body_bytes;
     let path = match req
         .headers()
@@ -400,7 +416,20 @@ pub async fn decide(State(state): State<Arc<AppState>>, req: Request) -> Respons
         Ok(x) => x,
         Err(r) => return r,
     };
-    match decide_bytes(&state, &path, &parts.headers, &body, "decide").await {
+    let caller = crate::authn::Identity {
+        spiffe_id,
+        ..crate::authn::Identity::default()
+    };
+    match decide_bytes_as(
+        &state,
+        &path,
+        &parts.headers,
+        &body,
+        "decide",
+        Some(&caller),
+    )
+    .await
+    {
         Ok(d) => {
             let mut resp = (
                 StatusCode::OK,
@@ -564,9 +593,44 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
             None,
         );
     };
+    // With a peer authenticator attached (SPIFFE, ADR-0029) everything
+    // forwarded needs an identity, before any routing or body work.
+    let mut spiffe_id = None;
+    if state.gate_forwarding {
+        let peer = req
+            .extensions()
+            .get::<crate::authn::Peer>()
+            .cloned()
+            .unwrap_or_default();
+        match state
+            .authn
+            .authenticate_peer(req.headers(), &peer, crate::authn::Scope::Forwarding)
+        {
+            crate::authn::AuthDecision::Allow(identity) => spiffe_id = identity.spiffe_id,
+            crate::authn::AuthDecision::Deny { status, reason } => {
+                state
+                    .telemetry
+                    .metrics
+                    .requests_rejected_total
+                    .get_or_create(&NameLabel {
+                        name: "unauthenticated".into(),
+                    })
+                    .inc();
+                tracing::warn!(
+                    target: "routed.authn",
+                    authenticator = state.authn.name(),
+                    status,
+                    reason = %reason,
+                    "forwarding request refused"
+                );
+                return crate::errors::auth_denied(status, &reason);
+            }
+        }
+    }
+
     // Everything forwarded spends the gateway's budget, so the Run-token check
     // (when configured) comes before any routing or body work.
-    let identity = match state.forward_authn.authenticate(req.headers()) {
+    let mut identity = match state.forward_authn.authenticate(req.headers()) {
         crate::authn::AuthDecision::Allow(identity) => identity,
         crate::authn::AuthDecision::Deny { status, reason } => {
             state
@@ -587,6 +651,7 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
             return crate::errors::auth_denied(status, &reason);
         }
     };
+    identity.spiffe_id = spiffe_id;
     let query = req
         .uri()
         .query()

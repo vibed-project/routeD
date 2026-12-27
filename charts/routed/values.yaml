@@ -88,6 +88,11 @@ tolerations: []
 affinity: {}
 
 # Extra environment variables for the router container.
+# Scheme of the liveness and readiness probes. Set to HTTPS when the router
+# serves TLS (SPIFFE mTLS, ADR-0029): the kubelet does not verify the
+# certificate and the probe endpoints need no client identity.
+probeScheme: HTTP
+
 extraEnv: []
 
 # Extra containers (sidecars) and volumes for the router pod, appended

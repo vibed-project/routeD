@@ -26,6 +26,8 @@ pub struct Identity {
     pub caller: Option<Caller>,
     /// The full verified Run-token claims (the PDP subject, ADR-0030).
     pub claims: Option<Box<routed_authn::RunClaims>>,
+    /// The caller's SPIFFE ID, from a verified X.509-SVID or JWT-SVID (ADR-0029).
+    pub spiffe_id: Option<String>,
 }
 
 impl Identity {
@@ -34,6 +36,26 @@ impl Identity {
     pub fn anonymous() -> Self {
         Self::default()
     }
+}
+
+/// Facts the transport established about the connection a request arrived on.
+///
+/// Inserted as a request extension by a TLS accept path (ADR-0029); never
+/// built from request headers, so a caller cannot choose it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Peer {
+    /// SPIFFE ID of the peer's verified X.509-SVID, if it presented one.
+    pub spiffe_id: Option<String>,
+}
+
+/// Which surface a request is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// `/v1/decide` and `/v1/feedback`.
+    Decision,
+    /// The forwarded model API, where `Authorization` belongs to the gateway
+    /// (or to a Run token), not to routeD.
+    Forwarding,
 }
 
 /// Outcome of authenticating one request.
@@ -57,6 +79,11 @@ pub enum AuthDecision {
 pub trait Authenticator: Send + Sync {
     /// Authenticate one request from its headers.
     fn authenticate(&self, headers: &HeaderMap) -> AuthDecision;
+    /// Authenticate with what the transport knows about the connection too.
+    /// The default ignores it, so existing implementations are unchanged.
+    fn authenticate_peer(&self, headers: &HeaderMap, _peer: &Peer, _scope: Scope) -> AuthDecision {
+        self.authenticate(headers)
+    }
     /// Implementation name for logs and diagnostics.
     fn name(&self) -> &'static str;
     /// Whether the credential is the request's `Authorization` header, which
@@ -113,6 +140,7 @@ impl RunTokenAuthenticator {
                 attempt: claims.attempt,
                 agent: claims.agent,
             }),
+            spiffe_id: None,
         })
     }
 }

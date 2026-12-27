@@ -28,6 +28,7 @@ futures-util.workspace = true
 tonic = { workspace = true, features = ["channel"] }
 routed-version.workspace = true
 routed-authn.workspace = true
+routed-spiffe.workspace = true
 routed-telemetry.workspace = true
 routed-feedback.workspace = true
 routed-router.workspace = true

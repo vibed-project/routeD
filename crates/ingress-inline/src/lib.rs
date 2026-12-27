@@ -81,6 +81,9 @@ pub struct AppState {
     /// Central PDP that may remove model tiers per caller (ADR-0030); `None`
     /// unless configured.
     pub pdp: Option<Arc<routed_authn::pdp::PdpClient>>,
+    /// Whether the forwarded model API is gated by [`AppState::authn`] too
+    /// (ADR-0029). `false` by default: ADR-0020 leaves it to the gateway.
+    pub gate_forwarding: bool,
     /// Classifier.
     pub classifier: Arc<dyn Classifier>,
     /// Upstream client.
@@ -147,6 +150,7 @@ impl AppState {
             authn: Arc::new(authn::AllowAll),
             forward_authn: Arc::new(authn::AllowAll),
             pdp: None,
+            gate_forwarding: false,
             classifier,
             upstream,
             classify_sem: Arc::new(Semaphore::new(config.classify_concurrency.max(1))),
@@ -208,6 +212,16 @@ impl AppState {
         self
     }
 
+    /// Attach an authenticator that also gates the forwarded model API, and
+    /// that sees the connection's [`authn::Peer`] (ADR-0029). It replaces the
+    /// decision API authenticator.
+    #[must_use]
+    pub fn with_peer_authenticator(mut self, authenticator: Arc<dyn authn::Authenticator>) -> Self {
+        self.authn = authenticator;
+        self.gate_forwarding = true;
+        self
+    }
+
     /// Process uptime.
     #[must_use]
     pub fn uptime(&self) -> Duration {
@@ -235,6 +249,84 @@ pub fn router(state: Arc<AppState>) -> Router {
 /// fallback: what `--mode extproc` serves on the HTTP port.
 pub fn api_router(state: Arc<AppState>) -> Router {
     api_routes().with_state(state)
+}
+
+/// Where a TLS listener gets its configuration and how it names a peer
+/// (ADR-0029). Implemented by the SPIFFE source; the ingress knows no SPIFFE.
+pub trait PeerTls: Send + Sync {
+    /// The configuration for the next connection (called per accept, so a
+    /// rotated certificate applies without a restart).
+    fn server_config(&self) -> Arc<rustls::ServerConfig>;
+    /// The identity in a verified client certificate (DER), if it has one.
+    fn peer_id(&self, leaf_der: &[u8]) -> Option<String>;
+}
+
+/// How long a TLS handshake may take.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Serve over TLS until the shutdown future resolves. Each connection's
+/// [`authn::Peer`] comes from its verified client certificate and travels as a
+/// request extension; it is never read from headers.
+///
+/// # Errors
+/// On bind errors.
+pub async fn serve_tls(
+    addr: std::net::SocketAddr,
+    state: Arc<AppState>,
+    tls: Arc<dyn PeerTls>,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
+    use hyper_util::rt::{TokioExecutor, TokioIo};
+    use hyper_util::server::conn::auto::Builder;
+    use hyper_util::service::TowerToHyperService;
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    tracing::info!(%addr, upstream = %state.config.upstream, "inline ingress listening (mTLS)");
+    let app = router(state);
+    tokio::pin!(shutdown);
+    loop {
+        let (tcp, remote) = tokio::select! {
+            () = &mut shutdown => return Ok(()),
+            r = listener.accept() => match r {
+                Ok(x) => x,
+                Err(e) => {
+                    tracing::warn!(error = %e, "accept failed");
+                    continue;
+                }
+            },
+        };
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls.server_config());
+        let tls = Arc::clone(&tls);
+        let app = app.clone();
+        tokio::spawn(async move {
+            let stream = match tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp)).await {
+                Ok(Ok(s)) => s,
+                Ok(Err(e)) => {
+                    tracing::debug!(%remote, error = %e, "TLS handshake failed");
+                    return;
+                }
+                Err(_) => {
+                    tracing::debug!(%remote, "TLS handshake timed out");
+                    return;
+                }
+            };
+            let peer = authn::Peer {
+                spiffe_id: stream
+                    .get_ref()
+                    .1
+                    .peer_certificates()
+                    .and_then(|c| c.first())
+                    .and_then(|leaf| tls.peer_id(leaf.as_ref())),
+            };
+            let service = TowerToHyperService::new(app.layer(axum::Extension(peer)));
+            if let Err(e) = Builder::new(TokioExecutor::new())
+                .serve_connection_with_upgrades(TokioIo::new(stream), service)
+                .await
+            {
+                tracing::debug!(%remote, error = %e, "connection ended");
+            }
+        });
+    }
 }
 
 /// Serve until the shutdown future resolves.
