@@ -177,9 +177,10 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
         }
         None => None,
     };
-    let run_tokens = run_token_authenticator(&args)?;
+    let ca = ca_bundle(&args)?;
+    let run_tokens = run_token_authenticator(&args, ca.clone())?;
     let upstream_authorization = upstream_authorization(&args)?;
-    let pdp = pdp_client(&args, run_tokens.is_some())?;
+    let pdp = pdp_client(&args, run_tokens.is_some(), ca)?;
     // Refuse rather than start with a setting that silently does nothing.
     anyhow::ensure!(
         args.mode != Mode::Extproc || upstream_authorization.is_none(),
@@ -277,11 +278,28 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The private CA bundle for the key-set and PDP clients (ADR-0031). Refuses
+/// to start when it is given but nothing would use it, or cannot be read.
+fn ca_bundle(args: &cli::ServeArgs) -> anyhow::Result<Option<routed_authn::CaBundle>> {
+    let Some(path) = &args.ca_file else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        args.run_token_keys_url.is_some() || args.pdp_url.is_some(),
+        "--ca-file needs --run-token-keys-url or --pdp-url"
+    );
+    let bundle =
+        routed_authn::CaBundle::from_file(path).map_err(|e| anyhow::anyhow!("--ca-file: {e}"))?;
+    tracing::info!(file = %path.display(), "private CA bundle for the key set and the PDP");
+    Ok(Some(bundle))
+}
+
 /// The Run-token authenticator, when key sources are configured (ADR-0028).
 /// Startup fails if the keys cannot be read: a router asked to verify tokens
 /// must not come up unable to.
 fn run_token_authenticator(
     args: &cli::ServeArgs,
+    ca: Option<routed_authn::CaBundle>,
 ) -> anyhow::Result<Option<Arc<dyn routed_ingress_inline::authn::Authenticator>>> {
     use routed_authn::{KeySources, KeyStore, RunTokenVerifier};
     if args.run_token_keys_file.is_none() && args.run_token_keys_url.is_none() {
@@ -298,6 +316,7 @@ fn run_token_authenticator(
     let store = KeyStore::load(KeySources {
         file: args.run_token_keys_file.clone(),
         url: args.run_token_keys_url.clone(),
+        ca,
     })
     .map_err(|e| anyhow::anyhow!("run-token keys: {e}"))?;
     tracing::info!(
@@ -322,6 +341,7 @@ fn run_token_authenticator(
 fn pdp_client(
     args: &cli::ServeArgs,
     run_tokens: bool,
+    ca: Option<routed_authn::CaBundle>,
 ) -> anyhow::Result<Option<Arc<routed_authn::pdp::PdpClient>>> {
     let Some(url) = &args.pdp_url else {
         anyhow::ensure!(
@@ -355,6 +375,7 @@ fn pdp_client(
         timeout: Duration::from_millis(args.pdp_timeout_ms.max(1)),
         cache_ttl: Duration::from_secs(args.pdp_cache_secs),
         credential,
+        ca,
     })
     .map_err(|e| anyhow::anyhow!("--pdp-url: {e}"))?;
     tracing::info!(

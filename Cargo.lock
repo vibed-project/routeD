@@ -3206,6 +3206,7 @@ version = "0.1.8"
 dependencies = [
  "base64ct",
  "hex",
+ "rcgen",
  "ring",
  "rustls",
  "serde",

@@ -20,8 +20,10 @@ pub mod keys;
 pub mod paseto;
 pub mod pdp;
 pub mod runtoken;
+pub mod tls;
 
 pub use keys::{KeyError, KeySet, KeySources, KeyStore, PublicKey, key_id};
 pub use runtoken::{
     AUDIENCE, CLOCK_SKEW, Denial, KEEPER_ISSUER, Person, RunClaims, RunTokenVerifier,
 };
+pub use tls::CaBundle;

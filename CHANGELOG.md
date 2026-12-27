@@ -36,6 +36,14 @@ minor versions may still break APIs.
   line. Off by default: nothing changes without it. Inline mode only. New
   crate `routed-spiffe`; the chart gains `probeScheme` (default `HTTP`).
 
+### Fixed
+
+- A Keeper key set (`--run-token-keys-url`) or PDP (`--pdp-url`) behind a
+  private CA could not be reached over HTTPS: only the built-in public roots
+  were trusted and nothing could change that (ADR-0031, routeD#89). The new
+  `--ca-file` (`ROUTED_CA_FILE`) takes a PEM bundle that those two clients
+  trust instead of the public roots. Without it nothing changes.
+
 ## [0.1.8] - 2026-12-13
 
 Certificates now reload without a restart, and `RouterProfile` security

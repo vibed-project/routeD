@@ -49,3 +49,4 @@ implementation details do not get an ADR.
 | [0028](0028-run-token-authentication.md) | Run-token authentication on the forwarding path | Accepted |
 | [0030](0030-pdp-narrowing.md) | A central PDP may narrow model tiers per caller | Accepted |
 | [0029](0029-spiffe-workload-identity.md) | SPIFFE workload identity | Accepted |
+| [0031](0031-private-ca-for-outbound-clients.md) | A private CA for the key-set and PDP clients | Accepted |

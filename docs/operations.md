@@ -543,6 +543,7 @@ Give the router the Keeper's public keys, either by URL or from a file:
 | Flag | Environment | Meaning |
 |------|-------------|---------|
 | `--run-token-keys-url` | `ROUTED_RUN_TOKEN_KEYS_URL` | The Keeper's `https://<keeper>/.well-known/hived-keys.json` |
+| `--ca-file` | `ROUTED_CA_FILE` | PEM bundle of the private CA that signs the Keeper's or the PDP's certificate (see below) |
 | `--run-token-keys-file` | `ROUTED_RUN_TOKEN_KEYS_FILE` | One hex public key per line (hiveD's `HIVED_TRUSTED_KEYS_FILE` format), or a copy of `hived-keys.json`; re-read on the refresh interval, so a mounted `ConfigMap` rotates without a restart |
 | `--run-token-hive` | `ROUTED_RUN_TOKEN_HIVE` | Accept tokens of this hive only (recommended) |
 | `--run-token-keys-refresh-secs` | `ROUTED_RUN_TOKEN_KEYS_REFRESH_SECS` | Refresh interval, default 300; 0 disables it |
@@ -606,6 +607,25 @@ the cache for that. A cached answer is reused for the TTL, so a revocation
 applies within that time. The decision, journal, span and
 `routed.decision` log line record the result (`pdp`, `pdp_reason`). `/v1/decide`
 and pass-through requests do not consult the PDP.
+
+### A Keeper or PDP behind a private CA
+
+By default the key-set client (`--run-token-keys-url`) and the PDP client
+(`--pdp-url`) trust the public Mozilla roots built into the binary, and nothing
+else: `SSL_CERT_FILE` and the system trust store are not read. When the Keeper
+or the PDP has a certificate from a company CA or a service mesh, pass that CA
+as a PEM bundle with `--ca-file` (`ROUTED_CA_FILE`, ADR-0031).
+
+The bundle replaces the built-in roots for these two clients, it does not add
+to them. That keeps a private CA from widening trust to the public web, and it
+means both services must chain to a CA in the bundle: put every CA you need in
+one file. Mount the file with the chart's `extraVolumeMounts`. It is read once
+at startup; a missing file, a file without a certificate, or `--ca-file`
+without `--run-token-keys-url` or `--pdp-url` stops the router from starting.
+A server that does not chain to the bundle is unreachable, so the key set keeps
+its last good keys and the PDP denies every tier (fail closed, as before). The
+flag does not affect the snapshot client (`ROUTED_SNAPSHOT_TLS_DIR`), the
+upstream gateway, remote classifiers or artifact downloads.
 
 ## SPIFFE workload identity
 

@@ -27,6 +27,7 @@ rustls.workspace = true
 test-util = []
 
 [dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 tokio = { workspace = true, features = ["rt", "time"] }
 
 [lints]
