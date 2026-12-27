@@ -140,6 +140,12 @@ pub struct ServeArgs {
     /// File holding the bearer credential routeD presents to the PDP.
     #[arg(long, env = "ROUTED_PDP_CREDENTIAL_FILE")]
     pub pdp_credential_file: Option<std::path::PathBuf>,
+    /// PEM file of the CA certificates that `--run-token-keys-url` and
+    /// `--pdp-url` are checked against over HTTPS, instead of the Mozilla roots
+    /// built into routeD. For a Keeper or a PDP with a private CA. Read once at
+    /// startup.
+    #[arg(long, env = "ROUTED_AUTH_CA_FILE")]
+    pub auth_ca_file: Option<std::path::PathBuf>,
     /// SPIFFE Workload API socket (`unix:///run/spiffe/sockets/agent.sock` or a
     /// path). With `--spiffe-trust-domain` and `--spiffe-allowed-ids` the
     /// inline ingress serves over mTLS with the X.509-SVID and authorizes

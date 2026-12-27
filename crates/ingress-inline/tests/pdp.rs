@@ -98,6 +98,7 @@ fn client(url: &str, timeout_ms: u64, ttl_ms: u64) -> Arc<PdpClient> {
             timeout: Duration::from_millis(timeout_ms),
             cache_ttl: Duration::from_millis(ttl_ms),
             credential: Some("pdp-secret".into()),
+            roots: routed_authn::TrustRoots::default(),
         })
         .unwrap(),
     )

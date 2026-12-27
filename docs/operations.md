@@ -607,6 +607,23 @@ applies within that time. The decision, journal, span and
 `routed.decision` log line record the result (`pdp`, `pdp_reason`). `/v1/decide`
 and pass-through requests do not consult the PDP.
 
+### A Keeper or PDP with a private CA
+
+routeD checks an `https` key-set URL and an `https` PDP against the Mozilla
+roots built into it, not the system's trust store, and it ignores
+`SSL_CERT_FILE`. If the Keeper or the PDP has a certificate from your own CA,
+give routeD that CA:
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--auth-ca-file` | `ROUTED_AUTH_CA_FILE` | PEM file of CA certificates for `--run-token-keys-url` and `--pdp-url`, used instead of the built-in roots. Read once at startup |
+
+It replaces the built-in roots for those two clients, so list every CA they
+need in the file. Other outbound connections (the gateway, model artifacts)
+are not affected. routeD refuses to start if the file can't be read, holds
+anything but certificates, or is set without either URL. At start it logs
+how many certificates it trusts.
+
 ## SPIFFE workload identity
 
 On platforms that run SPIRE or another SPIFFE implementation, routeD can

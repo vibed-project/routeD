@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -37,6 +37,8 @@ pub struct PdpConfig {
     pub cache_ttl: Duration,
     /// Bearer credential routeD presents to the PDP.
     pub credential: Option<String>,
+    /// The roots an `https` PDP is checked against.
+    pub roots: crate::TrustRoots,
 }
 
 impl fmt::Debug for PdpConfig {
@@ -49,6 +51,7 @@ impl fmt::Debug for PdpConfig {
                 "credential",
                 &self.credential.as_ref().map(|_| "<redacted>"),
             )
+            .field("roots", &self.roots)
             .finish()
     }
 }
@@ -135,15 +138,6 @@ struct UreqTransport {
     agent: ureq::Agent,
 }
 
-/// ring, like the rest of routeD: two rustls providers in one process leave
-/// rustls without a default.
-#[allow(deprecated)]
-fn tls() -> ureq::tls::TlsConfig {
-    ureq::tls::TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build()
-}
-
 impl Transport for UreqTransport {
     fn post(&self, url: &str, body: &str, bearer: Option<&str>) -> Result<String, PdpError> {
         use std::io::Read as _;
@@ -185,7 +179,7 @@ impl PdpClient {
     /// When the base URL is not `http://` or `https://`.
     pub fn new(cfg: PdpConfig) -> Result<Self, String> {
         let agent = ureq::Agent::config_builder()
-            .tls_config(tls())
+            .tls_config(cfg.roots.tls_config())
             .timeout_global(Some(cfg.timeout))
             .build()
             .new_agent();
@@ -361,6 +355,7 @@ pub fn parse_response(text: &str, tiers: &[String]) -> Result<PdpAnswer, PdpErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     type Seen = Arc<Mutex<(String, Option<String>)>>;
@@ -406,6 +401,7 @@ mod tests {
                 timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_millis(ttl),
                 credential: Some("pdp-secret".into()),
+                roots: crate::TrustRoots::default(),
             },
             Box::new(Fake {
                 reply: Mutex::new(reply),
@@ -541,6 +537,7 @@ mod tests {
             timeout: Duration::from_secs(1),
             cache_ttl: Duration::ZERO,
             credential: Some("pdp-secret".into()),
+            roots: crate::TrustRoots::default(),
         };
         assert!(PdpClient::new(cfg("ftp://x")).is_err());
         assert!(PdpClient::new(cfg("pdp.example")).is_err());

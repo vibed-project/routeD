@@ -177,9 +177,10 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
         }
         None => None,
     };
-    let run_tokens = run_token_authenticator(&args)?;
+    let roots = auth_roots(&args)?;
+    let run_tokens = run_token_authenticator(&args, &roots)?;
     let upstream_authorization = upstream_authorization(&args)?;
-    let pdp = pdp_client(&args, run_tokens.is_some())?;
+    let pdp = pdp_client(&args, run_tokens.is_some(), &roots)?;
     // Refuse rather than start with a setting that silently does nothing.
     anyhow::ensure!(
         args.mode != Mode::Extproc || upstream_authorization.is_none(),
@@ -277,11 +278,32 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The roots the key-set and PDP clients trust: `--auth-ca-file`, or the
+/// built-in Mozilla roots.
+fn auth_roots(args: &cli::ServeArgs) -> anyhow::Result<routed_authn::TrustRoots> {
+    let Some(path) = &args.auth_ca_file else {
+        return Ok(routed_authn::TrustRoots::builtin());
+    };
+    anyhow::ensure!(
+        args.run_token_keys_url.is_some() || args.pdp_url.is_some(),
+        "--auth-ca-file needs --run-token-keys-url or --pdp-url"
+    );
+    let roots = routed_authn::TrustRoots::from_pem_file(path)
+        .map_err(|e| anyhow::anyhow!("--auth-ca-file: {e}"))?;
+    tracing::info!(
+        path = %path.display(),
+        certificates = roots.custom_len().unwrap_or(0),
+        "the key set and the PDP are checked against these CA certificates"
+    );
+    Ok(roots)
+}
+
 /// The Run-token authenticator, when key sources are configured (ADR-0028).
 /// Startup fails if the keys cannot be read: a router asked to verify tokens
 /// must not come up unable to.
 fn run_token_authenticator(
     args: &cli::ServeArgs,
+    roots: &routed_authn::TrustRoots,
 ) -> anyhow::Result<Option<Arc<dyn routed_ingress_inline::authn::Authenticator>>> {
     use routed_authn::{KeySources, KeyStore, RunTokenVerifier};
     if args.run_token_keys_file.is_none() && args.run_token_keys_url.is_none() {
@@ -298,6 +320,7 @@ fn run_token_authenticator(
     let store = KeyStore::load(KeySources {
         file: args.run_token_keys_file.clone(),
         url: args.run_token_keys_url.clone(),
+        roots: roots.clone(),
     })
     .map_err(|e| anyhow::anyhow!("run-token keys: {e}"))?;
     tracing::info!(
@@ -322,6 +345,7 @@ fn run_token_authenticator(
 fn pdp_client(
     args: &cli::ServeArgs,
     run_tokens: bool,
+    roots: &routed_authn::TrustRoots,
 ) -> anyhow::Result<Option<Arc<routed_authn::pdp::PdpClient>>> {
     let Some(url) = &args.pdp_url else {
         anyhow::ensure!(
@@ -355,6 +379,7 @@ fn pdp_client(
         timeout: Duration::from_millis(args.pdp_timeout_ms.max(1)),
         cache_ttl: Duration::from_secs(args.pdp_cache_secs),
         credential,
+        roots: roots.clone(),
     })
     .map_err(|e| anyhow::anyhow!("--pdp-url: {e}"))?;
     tracing::info!(

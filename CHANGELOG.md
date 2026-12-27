@@ -8,6 +8,12 @@ minor versions may still break APIs.
 
 ### Added
 
+- `--auth-ca-file` (`ROUTED_AUTH_CA_FILE`): CA certificates that routeD checks
+  an `https` Keeper key set (`--run-token-keys-url`) and an `https` PDP
+  (`--pdp-url`) against, instead of the built-in Mozilla roots. Before this,
+  routeD couldn't reach a Keeper or a PDP whose certificate came from a
+  private CA (routeD#89).
+
 - Optional central PDP (OpenID AuthZEN) that narrows model tiers per Run,
   Colony or person (ADR-0030, routeD#84). With `--pdp-url` set (and Run-token
   authentication on), routeD sends one batch evaluation per forwarded request
