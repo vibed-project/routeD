@@ -6,16 +6,18 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-### Added
+Nothing yet.
 
-- Optional central PDP (OpenID AuthZEN) that narrows model tiers per Run,
-  Colony or person (ADR-0030, routeD#84). With `--pdp-url` set (and Run-token
-  authentication on), routeD sends one batch evaluation per forwarded request
-  and eliminates the tiers the PDP denies (`pdp.denied`); it can never add a
-  tier. No answer, an error or a malformed answer denies every tier. Answers
-  can be cached (`--pdp-cache-secs`). Decisions gain an optional `pdp` object,
-  also in the journal, spans and the log line. Off by default; nothing changes
-  without `--pdp-url`.
+## [0.1.9] - 2026-12-27
+
+Three optional ways to control who may use routeD, for use with hiveD: a
+hiveD Run token on the forwarding path, SPIFFE workload identity with mTLS,
+and a central PDP that narrows model tiers per caller. All are off by
+default; nothing changes without their flags. hiveD v0.5.0 sends Run tokens
+with audience `routed` (`HIVED_MODEL_AUTH=routed`) and can call routeD over
+SPIFFE mTLS. Also dependency updates without behaviour change.
+
+### Added
 
 - Optional hiveD Run-token authentication on the forwarding path (ADR-0028,
   routeD#82). With `--run-token-keys-url` or `--run-token-keys-file` set, every
@@ -35,6 +37,19 @@ minor versions may still break APIs.
   caller's `spiffeId` in each decision, the journal, the span and the log
   line. Off by default: nothing changes without it. Inline mode only. New
   crate `routed-spiffe`; the chart gains `probeScheme` (default `HTTP`).
+- Optional central PDP (OpenID AuthZEN) that narrows model tiers per Run,
+  Colony or person (ADR-0030, routeD#84). With `--pdp-url` set (and Run-token
+  authentication on), routeD sends one batch evaluation per forwarded request
+  and eliminates the tiers the PDP denies (`pdp.denied`); it can never add a
+  tier. No answer, an error or a malformed answer denies every tier. Answers
+  can be cached (`--pdp-cache-secs`). Decisions gain an optional `pdp` object,
+  also in the journal, spans and the log line. Off by default; nothing changes
+  without `--pdp-url`.
+
+### Changed
+
+- Dependency updates: `envoy-types` 0.8, `rcgen` 0.14, `protox` 0.10,
+  `prometheus-client` 0.26 and Rust minor updates. No behaviour change.
 
 ### Fixed
 

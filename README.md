@@ -14,14 +14,17 @@ routeD optimises primarily for **cost** and **security / data sovereignty**,
 secondarily for quality and latency, and explains every decision in a
 machine-readable, auditable form.
 
-> Status: **v0.1.8**. Both ingress modes work end to end, the operator
+> Status: **v0.1.9**. Both ingress modes work end to end, the operator
 > reconciles CRDs into distributed snapshots with admission validation,
 > ONNX classifiers and the learned router load behind the `onnx` feature,
 > the feedback loop feeds the offline trainer, and releases ship signed
 > images with SBOMs (`docs/threat-model.md`, ADR-0019). Since v0.1.0 the
 > decision APIs gained an authentication seam (ADR-0020), snapshot
-> distribution supports mutual TLS (ADR-0021), and `oci://` model artifacts
-> can require a cosign signature (ADR-0022). See `CHANGELOG.md`.
+> distribution supports mutual TLS (ADR-0021), `oci://` model artifacts
+> can require a cosign signature (ADR-0022), and the inline ingress can
+> optionally require a hiveD Run token (ADR-0028), serve SPIFFE workload
+> identity over mTLS (ADR-0029) and ask a central PDP to narrow model tiers
+> per caller (ADR-0030). See `CHANGELOG.md`.
 
 ## What routeD is, and is not
 
