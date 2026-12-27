@@ -12,6 +12,7 @@ pub mod errors;
 mod forward;
 pub mod handlers;
 pub mod headers;
+mod pdp;
 mod pipeline;
 
 use std::sync::Arc;
@@ -77,6 +78,9 @@ pub struct AppState {
     /// Caller authentication for the forwarding path (ADR-0028). `AllowAll`
     /// unless a Run-token authenticator is attached.
     pub forward_authn: Arc<dyn authn::Authenticator>,
+    /// Central PDP that may remove model tiers per caller (ADR-0030); `None`
+    /// unless configured.
+    pub pdp: Option<Arc<routed_authn::pdp::PdpClient>>,
     /// Classifier.
     pub classifier: Arc<dyn Classifier>,
     /// Upstream client.
@@ -142,6 +146,7 @@ impl AppState {
             feedback: Arc::new(routed_feedback::NullSink),
             authn: Arc::new(authn::AllowAll),
             forward_authn: Arc::new(authn::AllowAll),
+            pdp: None,
             classifier,
             upstream,
             classify_sem: Arc::new(Semaphore::new(config.classify_concurrency.max(1))),
@@ -184,6 +189,14 @@ impl AppState {
             self.upstream = self.upstream.with_authorization(true, None);
         }
         self.forward_authn = authenticator;
+        self
+    }
+
+    /// Ask a central PDP which model tiers each authenticated caller may use
+    /// (ADR-0030). It can only remove candidates, and no answer is a denial.
+    #[must_use]
+    pub fn with_pdp(mut self, pdp: Arc<routed_authn::pdp::PdpClient>) -> Self {
+        self.pdp = Some(pdp);
         self
     }
 

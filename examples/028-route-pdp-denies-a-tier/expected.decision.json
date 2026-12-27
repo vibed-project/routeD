@@ -1,0 +1,57 @@
+{
+  "id": "01JGOLDEN0000000000000000",
+  "outcome": "ROUTE",
+  "policy": "ai-platform/default-cost-secure",
+  "requestedModel": "auto",
+  "selectedTier": "us-cheap-small",
+  "gatewayModel": "gpt-mini",
+  "parameters": {
+    "reasoning": "none"
+  },
+  "classification": {
+    "task": "summarization",
+    "complexity": "low",
+    "riskScore": 0.0
+  },
+  "candidates": [
+    {
+      "tier": "ch-onprem-mid",
+      "predictedQuality": 0.8,
+      "estimatedCostEUR": 0.002397,
+      "score": 0.175385
+    },
+    {
+      "tier": "eu-hyperscaler",
+      "predictedQuality": 0.8,
+      "estimatedCostEUR": 0.002397,
+      "score": 0.135385
+    },
+    {
+      "tier": "eu-region-us-vendor",
+      "predictedQuality": 0.8,
+      "estimatedCostEUR": 0.002397,
+      "score": 0.155385
+    },
+    {
+      "tier": "eu-sovereign-large",
+      "predictedQuality": 0.88,
+      "estimatedCostEUR": 0.001598,
+      "score": 0.512689
+    },
+    {
+      "tier": "eu-sovereign-small",
+      "eliminatedBy": "pdp.denied"
+    },
+    {
+      "tier": "us-cheap-small",
+      "predictedQuality": 0.75,
+      "estimatedCostEUR": 0.000143,
+      "score": 0.7,
+      "selected": true
+    }
+  ],
+  "estimatedCostEUR": 0.000143,
+  "estimatedSavingsEUR": 0.002254,
+  "latencyMs": 0,
+  "snapshotHash": "sha256:434450a94d211abd0aed3708a3019f947734521db1799db013dc8e4ba4d1997d"
+}

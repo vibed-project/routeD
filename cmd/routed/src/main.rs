@@ -179,12 +179,16 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
     };
     let run_tokens = run_token_authenticator(&args)?;
     let upstream_authorization = upstream_authorization(&args)?;
+    let pdp = pdp_client(&args, run_tokens.is_some())?;
     // Refuse rather than start with a setting that silently does nothing.
     anyhow::ensure!(
         args.mode != Mode::Extproc || upstream_authorization.is_none(),
         "--upstream-authorization-file applies to --mode inline only"
     );
     let finish_state = move |mut state: AppState| {
+        if let Some(p) = pdp {
+            state = state.with_pdp(p);
+        }
         if let Some(a) = run_tokens {
             state = state.with_forward_authenticator(a);
         }
@@ -305,6 +309,53 @@ fn run_token_authenticator(
     Ok(Some(
         routed_ingress_inline::authn::RunTokenAuthenticator::new(verifier),
     ))
+}
+
+/// The PDP client, when `--pdp-url` is set (ADR-0030).
+fn pdp_client(
+    args: &cli::ServeArgs,
+    run_tokens: bool,
+) -> anyhow::Result<Option<Arc<routed_authn::pdp::PdpClient>>> {
+    let Some(url) = &args.pdp_url else {
+        anyhow::ensure!(
+            args.pdp_credential_file.is_none(),
+            "--pdp-credential-file needs --pdp-url"
+        );
+        return Ok(None);
+    };
+    // The PDP is asked about a verified Run; without Run tokens every request
+    // would be denied, so refuse to start instead.
+    anyhow::ensure!(
+        run_tokens,
+        "--pdp-url needs run-token authentication (--run-token-keys-url or --run-token-keys-file)"
+    );
+    anyhow::ensure!(
+        args.mode != Mode::Extproc,
+        "--pdp-url applies to --mode inline only"
+    );
+    let credential = match &args.pdp_credential_file {
+        Some(path) => {
+            let c = std::fs::read_to_string(path)
+                .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
+            let c = c.trim().to_owned();
+            anyhow::ensure!(!c.is_empty(), "{} is empty", path.display());
+            Some(c)
+        }
+        None => None,
+    };
+    let client = routed_authn::pdp::PdpClient::new(routed_authn::pdp::PdpConfig {
+        base_url: url.clone(),
+        timeout: Duration::from_millis(args.pdp_timeout_ms.max(1)),
+        cache_ttl: Duration::from_secs(args.pdp_cache_secs),
+        credential,
+    })
+    .map_err(|e| anyhow::anyhow!("--pdp-url: {e}"))?;
+    tracing::info!(
+        timeout_ms = args.pdp_timeout_ms,
+        cache_secs = args.pdp_cache_secs,
+        "central PDP narrows model tiers per run"
+    );
+    Ok(Some(Arc::new(client)))
 }
 
 /// `Authorization: Bearer <key>` for the upstream gateway, from a file.

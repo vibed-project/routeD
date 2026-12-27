@@ -22,6 +22,8 @@ pub struct Overrides {
     pub estimated_input_tokens: Option<u64>,
     /// Override the estimated output tokens.
     pub estimated_output_tokens: Option<u64>,
+    /// Tiers a central PDP would deny the caller (ADR-0030): simulates its answer.
+    pub denied_tiers: std::collections::BTreeSet<String>,
 }
 
 /// Inputs of one explanation.
@@ -150,6 +152,7 @@ pub fn run(req: &ExplainRequest) -> anyhow::Result<Explanation> {
     let ctx = DecisionContext { id: req.id.clone() };
     let mut out = if req.overrides.estimated_input_tokens.is_some()
         || req.overrides.estimated_output_tokens.is_some()
+        || !req.overrides.denied_tiers.is_empty()
     {
         // Re-run with overridden token estimates.
         let headers = routed_security::extract_headers(req.headers.iter());
@@ -168,6 +171,7 @@ pub fn run(req: &ExplainRequest) -> anyhow::Result<Explanation> {
         if let Some(t) = req.overrides.estimated_output_tokens {
             di.estimated_output_tokens = t;
         }
+        di.denied_tiers.clone_from(&req.overrides.denied_tiers);
         let findings = match &req.findings {
             Some(f) => f.clone(),
             None => classifier

@@ -277,7 +277,7 @@ pub async fn decide_bytes_as(
     headers: &HeaderMap,
     body: &[u8],
     mode: &str,
-    caller: Option<routed_decision::Caller>,
+    identity: Option<&crate::authn::Identity>,
 ) -> Result<Decided, Response> {
     let Some(snapshot) = state.snapshot.load() else {
         state
@@ -312,7 +312,17 @@ pub async fn decide_bytes_as(
         .get("default")
         .or_else(|| snapshot.core.profiles.values().next())
         .map_or(256, |p| p.default_output_tokens);
-    let input = parsed.to_input(path, &req_headers, default_output);
+    let mut input = parsed.to_input(path, &req_headers, default_output);
+    // Central PDP (ADR-0030): forwarded requests only, where a verified Run
+    // exists. It can only add tiers to `denied_tiers`.
+    let pdp = if mode == "inline" {
+        crate::pdp::consult(state, &snapshot, &input, identity).await
+    } else {
+        None
+    };
+    if let Some(p) = &pdp {
+        input.denied_tiers = p.denied.iter().cloned().collect();
+    }
     let ctx = DecisionContext {
         id: new_decision_id(),
     };
@@ -335,7 +345,10 @@ pub async fn decide_bytes_as(
     for ignored in &req_headers.ignored {
         decision.notes.push(format!("ignored header {ignored}"));
     }
-    decision.caller = caller;
+    decision.caller = identity.and_then(|i| i.caller.clone());
+    if let Some(p) = pdp {
+        crate::pdp::annotate(&mut decision, p);
+    }
     let latency = started.elapsed();
     decision.latency_ms = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX);
     let hash = state
@@ -553,8 +566,8 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
     };
     // Everything forwarded spends the gateway's budget, so the Run-token check
     // (when configured) comes before any routing or body work.
-    let caller = match state.forward_authn.authenticate(req.headers()) {
-        crate::authn::AuthDecision::Allow(identity) => identity.caller,
+    let identity = match state.forward_authn.authenticate(req.headers()) {
+        crate::authn::AuthDecision::Allow(identity) => identity,
         crate::authn::AuthDecision::Deny { status, reason } => {
             state
                 .telemetry
@@ -619,11 +632,19 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
         Ok(x) => x,
         Err(r) => return r,
     };
-    let decided =
-        match decide_bytes_as(&state, &path, &parts.headers, &body, "inline", caller).await {
-            Ok(d) => d,
-            Err(r) => return r,
-        };
+    let decided = match decide_bytes_as(
+        &state,
+        &path,
+        &parts.headers,
+        &body,
+        "inline",
+        Some(&identity),
+    )
+    .await
+    {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
     let d = &decided.decision;
     let hmax = state.config.decision_header_max;
     if d.dry_run {

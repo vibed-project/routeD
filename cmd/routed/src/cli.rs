@@ -125,6 +125,21 @@ pub struct ServeArgs {
     /// at startup.
     #[arg(long, env = "ROUTED_UPSTREAM_AUTHORIZATION_FILE")]
     pub upstream_authorization_file: Option<std::path::PathBuf>,
+    /// Ask a central policy decision point (`OpenID` `AuthZEN` Authorization API)
+    /// which model tiers each Run may use. Base URL; routeD calls
+    /// `<url>/access/v1/evaluations`. Needs the Run-token options. The PDP can
+    /// only remove tiers; no answer is a denial (ADR-0030).
+    #[arg(long, env = "ROUTED_PDP_URL")]
+    pub pdp_url: Option<String>,
+    /// Longest wait for the PDP, in milliseconds.
+    #[arg(long, env = "ROUTED_PDP_TIMEOUT_MS", default_value_t = 500)]
+    pub pdp_timeout_ms: u64,
+    /// Seconds a PDP answer is reused (0 disables caching).
+    #[arg(long, env = "ROUTED_PDP_CACHE_SECS", default_value_t = 0)]
+    pub pdp_cache_secs: u64,
+    /// File holding the bearer credential routeD presents to the PDP.
+    #[arg(long, env = "ROUTED_PDP_CREDENTIAL_FILE")]
+    pub pdp_credential_file: Option<std::path::PathBuf>,
     /// Salt for prompt hashes.
     #[arg(
         long,

@@ -579,6 +579,34 @@ cut access early, remove the signing key from the Keeper's key set.
 Tokens are bearer secrets, so put TLS in front of the router for any hop that
 leaves a host.
 
+## A central PDP (OpenID AuthZEN)
+
+Optional, off by default, and it needs the Run-token options above
+(ADR-0030). When an organisation runs a policy decision point, routeD can ask
+it which model tiers a Run, Colony or person may use. The PDP can only remove
+tiers from what the RoutingPolicy already allows; it can never add one.
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--pdp-url` | `ROUTED_PDP_URL` | Base URL; routeD calls `<url>/access/v1/evaluations`. Setting it turns the option on |
+| `--pdp-timeout-ms` | `ROUTED_PDP_TIMEOUT_MS` | Longest wait, default 500 |
+| `--pdp-cache-secs` | `ROUTED_PDP_CACHE_SECS` | How long an answer is reused, default 0 (off) |
+| `--pdp-credential-file` | `ROUTED_PDP_CREDENTIAL_FILE` | Bearer credential routeD presents to the PDP |
+
+For each forwarded request routeD sends one AuthZEN batch evaluation: the
+subject is the verified Run (hive, Colony, Run, attempt, agent, and the person
+in `onBehalfOf`), the action is `use`, and there is one `model_tier` resource
+per tier the matched policy could pick. Prompt content and tokens are never
+sent. A tier answered `false` is eliminated (`pdp.denied`); if nothing is left
+the request gets the `403` policy-block envelope with the PDP's reason.
+
+Failing closed: no answer within the timeout, an error, or a malformed answer
+denies every tier, so a PDP outage stops model traffic. Size the timeout and
+the cache for that. A cached answer is reused for the TTL, so a revocation
+applies within that time. The decision, journal, span and
+`routed.decision` log line record the result (`pdp`, `pdp_reason`). `/v1/decide`
+and pass-through requests do not consult the PDP.
+
 ## Operational checklist
 
 | Check | Why |

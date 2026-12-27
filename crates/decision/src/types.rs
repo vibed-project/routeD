@@ -46,6 +46,11 @@ pub struct DecisionInput {
     pub estimated_output_tokens: u64,
     /// Untrusted hints.
     pub hints: RequestHints,
+    /// Tiers a central PDP denied this caller (ADR-0030). Set by the ingress
+    /// from the PDP's answer, never from the request; it can only eliminate
+    /// candidates, so an empty set (the default) changes nothing.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub denied_tiers: BTreeSet<String>,
 }
 
 /// Classifier findings. Every field is optional; a missing field means the
@@ -134,6 +139,10 @@ pub enum EliminationReason {
     /// Predicted quality below the policy floor.
     #[strum(serialize = "qualityFloor")]
     QualityFloor,
+    /// The central PDP denied this caller the tier, or could not be asked
+    /// (fail closed). It only ever removes a candidate (ADR-0030).
+    #[strum(serialize = "pdp.denied")]
+    PdpDenied,
 }
 
 impl Serialize for EliminationReason {
@@ -249,6 +258,25 @@ pub struct Caller {
     pub agent: Option<String>,
 }
 
+/// What the central PDP said about this request (ADR-0030). Present only when
+/// a PDP is configured and was consulted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pdp {
+    /// `allow` (nothing removed), `narrowed` (some tiers removed), `deny` (all
+    /// asked tiers removed) or `error` (no usable answer: fail closed).
+    pub result: String,
+    /// Tiers the PDP removed (every asked tier when `result` is `error`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub denied: Vec<String>,
+    /// The PDP's reason, or the failure class, sanitised and length-capped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Whether the answer came from the decision cache.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cached: bool,
+}
+
 /// The decision. Identical JSON in `routedctl explain`, the
 /// `X-Routed-Decision` header and the `routed.decision` span.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -318,6 +346,9 @@ pub struct Decision {
     /// Who asked, when the caller was authenticated with a Run token (ADR-0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<Caller>,
+    /// What the central PDP said, when one is configured (ADR-0030).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdp: Option<Pdp>,
 }
 
 impl Decision {
@@ -353,6 +384,7 @@ impl Decision {
             notes: Vec::new(),
             dry_run: input.hints.dry_run,
             caller: None,
+            pdp: None,
         }
     }
 

@@ -103,6 +103,7 @@ document is on the span), `X-Routed-Estimated-Cost`.
 | `degraded` | []string | Classifiers that failed or timed out (`risk:missing` when no risk score was available but required) |
 | `notes` | []string | Ignored hints and headers (for example a downgrade attempt or a non-overridable policy override) |
 | `dryRun` | bool | `true` when `X-Routed-Dry-Run` was set (omitted when false) |
+| `pdp` | object | `{result, denied?, reason?, cached?}`: what the central PDP said (`allow`, `narrowed`, `deny` or `error`); present only when a PDP is configured and was asked. Denied tiers carry `eliminatedBy: "pdp.denied"` (ADR-0030) |
 | `caller` | object | `{hive, colony, run, attempt, agent?}` of the verified hiveD Run token; present only when run-token authentication is on and the request carried one (ADR-0028) |
 
 Every `eliminatedBy` value comes from a closed set: `hardConstraints.denyIfRiskScoreAbove`,

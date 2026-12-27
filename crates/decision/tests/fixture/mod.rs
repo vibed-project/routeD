@@ -122,6 +122,7 @@ pub fn big_snapshot(n_tiers: usize) -> Snapshot {
 /// The request used by the gate and the bench.
 pub fn bench_input() -> DecisionInput {
     DecisionInput {
+        denied_tiers: std::collections::BTreeSet::new(),
         tenant: Some("t4".into()),
         agent: None,
         path: "/v1/chat/completions".into(),
