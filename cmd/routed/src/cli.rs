@@ -120,6 +120,12 @@ pub struct ServeArgs {
         default_value_t = 300
     )]
     pub run_token_keys_refresh_secs: u64,
+    /// PEM bundle of the certificate authorities that sign the HTTPS
+    /// certificates of the Keeper's key set (`--run-token-keys-url`) and the
+    /// PDP (`--pdp-url`). Replaces the built-in public roots for those two
+    /// clients (ADR-0031). Needs one of them.
+    #[arg(long, env = "ROUTED_CA_FILE")]
+    pub ca_file: Option<std::path::PathBuf>,
     /// File holding the API key routeD presents to the upstream gateway as
     /// `Authorization: Bearer <key>`, replacing the caller's header. Read once
     /// at startup.

@@ -157,6 +157,8 @@ pub struct KeySources {
     pub file: Option<std::path::PathBuf>,
     /// The Keeper's `/.well-known/hived-keys.json`.
     pub url: Option<String>,
+    /// Certificate authorities for `url`, instead of the built-in roots.
+    pub ca: Option<crate::tls::CaBundle>,
 }
 
 impl KeySources {
@@ -175,7 +177,7 @@ impl KeySources {
             set = set.merged(&KeySet::parse(&text)?);
         }
         if let Some(url) = &self.url {
-            set = set.merged(&fetch(url)?);
+            set = set.merged(&fetch(url, self.ca.as_ref())?);
         }
         if set.is_empty() {
             return Err(KeyError::Empty);
@@ -188,19 +190,10 @@ impl KeySources {
 const MAX_KEY_DOC_BYTES: u64 = 1 << 20;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// ring, like the rest of routeD: two rustls providers in one process leave
-/// rustls without a default.
-#[allow(deprecated)]
-fn tls() -> ureq::tls::TlsConfig {
-    ureq::tls::TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build()
-}
-
-fn fetch(url: &str) -> Result<KeySet, KeyError> {
+fn fetch(url: &str, ca: Option<&crate::tls::CaBundle>) -> Result<KeySet, KeyError> {
     use std::io::Read as _;
     let agent = ureq::Agent::config_builder()
-        .tls_config(tls())
+        .tls_config(crate::tls::client_config(ca))
         .timeout_global(Some(FETCH_TIMEOUT))
         .build()
         .new_agent();
@@ -375,6 +368,7 @@ mod tests {
         let store = KeyStore::load(KeySources {
             file: Some(file.clone()),
             url: None,
+            ca: None,
         })
         .unwrap();
         assert!(store.current().get(&key_id(&vk(1))).is_some());
@@ -393,6 +387,7 @@ mod tests {
         let err = KeyStore::load(KeySources {
             file: Some("/nonexistent/routed-keys".into()),
             url: None,
+            ca: None,
         });
         assert!(matches!(err, Err(KeyError::Io { .. })));
         assert!(matches!(
