@@ -31,6 +31,17 @@ Both endpoints run the pluggable `Authenticator` before reading the body
 (ADR-0020). The default allows every caller; a denial returns `401` or `403`
 with the OpenAI error envelope.
 
+## Run tokens on the forwarding path
+
+Everything the inline ingress forwards (`/v1/chat/completions` and every other
+`/v1` path) can require a hiveD Run token, off by default. With a key source
+configured (see [Operations](./operations.md#run-tokens-on-the-forwarding-path))
+a request needs `Authorization: Bearer <run token>` with audience `routed`;
+anything else is refused with `401` and the OpenAI error envelope
+(`error.code: "unauthorized"`) before the body is read. `/v1/decide`,
+`/v1/feedback` and the health endpoints are not affected (ADR-0020). The
+decision records the caller in `caller` (ADR-0028).
+
 ## Request body limit
 
 `POST /v1/decide` and the inline proxy routes accept request bodies up to
@@ -92,6 +103,7 @@ document is on the span), `X-Routed-Estimated-Cost`.
 | `degraded` | []string | Classifiers that failed or timed out (`risk:missing` when no risk score was available but required) |
 | `notes` | []string | Ignored hints and headers (for example a downgrade attempt or a non-overridable policy override) |
 | `dryRun` | bool | `true` when `X-Routed-Dry-Run` was set (omitted when false) |
+| `caller` | object | `{hive, colony, run, attempt, agent?}` of the verified hiveD Run token; present only when run-token authentication is on and the request carried one (ADR-0028) |
 
 Every `eliminatedBy` value comes from a closed set: `hardConstraints.denyIfRiskScoreAbove`,
 `dataClass.allowedDataClasses`, `dataClass.requireJurisdiction`, `dataClass.forbidCloudActExposed`,

@@ -61,6 +61,9 @@ pub struct DecisionRecord {
     pub estimated_cost_eur: Option<f64>,
     /// Snapshot the decision was made against.
     pub snapshot_hash: String,
+    /// Who asked, when the caller presented a Run token (ADR-0028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller: Option<routed_decision::Caller>,
 }
 
 /// A serde-renamed enum's canonical JSON label (the same string the
@@ -100,6 +103,7 @@ impl DecisionRecord {
                 .collect(),
             estimated_cost_eur: d.estimated_cost_eur,
             snapshot_hash: d.snapshot_hash.clone(),
+            caller: d.caller.clone(),
         }
     }
 }

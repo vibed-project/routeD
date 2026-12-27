@@ -74,6 +74,9 @@ pub struct AppState {
     pub feedback: Arc<dyn FeedbackSink>,
     /// Caller authentication for the decision APIs (ADR-0020).
     pub authn: Arc<dyn authn::Authenticator>,
+    /// Caller authentication for the forwarding path (ADR-0028). `AllowAll`
+    /// unless a Run-token authenticator is attached.
+    pub forward_authn: Arc<dyn authn::Authenticator>,
     /// Classifier.
     pub classifier: Arc<dyn Classifier>,
     /// Upstream client.
@@ -138,6 +141,7 @@ impl AppState {
             engine: Engine::with_predictor(Arc::new(NoPredictor)),
             feedback: Arc::new(routed_feedback::NullSink),
             authn: Arc::new(authn::AllowAll),
+            forward_authn: Arc::new(authn::AllowAll),
             classifier,
             upstream,
             classify_sem: Arc::new(Semaphore::new(config.classify_concurrency.max(1))),
@@ -165,6 +169,29 @@ impl AppState {
     #[must_use]
     pub fn with_authenticator(mut self, authenticator: Arc<dyn authn::Authenticator>) -> Self {
         self.authn = authenticator;
+        self
+    }
+
+    /// Attach an authenticator for the forwarding path (ADR-0028). A request
+    /// it denies is refused before its body is read. One that consumes the
+    /// `Authorization` header also keeps that header from the upstream.
+    #[must_use]
+    pub fn with_forward_authenticator(
+        mut self,
+        authenticator: Arc<dyn authn::Authenticator>,
+    ) -> Self {
+        if authenticator.consumes_authorization() {
+            self.upstream = self.upstream.with_authorization(true, None);
+        }
+        self.forward_authn = authenticator;
+        self
+    }
+
+    /// Send `credential` as the `Authorization` header to the upstream gateway
+    /// in place of the caller's.
+    #[must_use]
+    pub fn with_upstream_authorization(mut self, credential: axum::http::HeaderValue) -> Self {
+        self.upstream = self.upstream.with_authorization(true, Some(credential));
         self
     }
 

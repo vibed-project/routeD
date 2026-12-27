@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::http::{HeaderMap, HeaderName, Method, Request, Response, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Response, Uri, header};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -22,6 +22,11 @@ pub struct Upstream {
     scheme: String,
     authority: String,
     base_path: String,
+    /// Drop the caller's `Authorization` header: routeD consumed it (a Run
+    /// token), and a credential for routeD must not reach the gateway.
+    strip_authorization: bool,
+    /// The credential routeD itself presents to the gateway, when configured.
+    authorization: Option<HeaderValue>,
 }
 
 /// Hop-by-hop headers never forwarded in either direction.
@@ -86,7 +91,22 @@ impl Upstream {
             scheme,
             authority,
             base_path,
+            strip_authorization: false,
+            authorization: None,
         })
+    }
+
+    /// Control the `Authorization` header sent upstream. With `strip` the
+    /// caller's header is dropped; `credential`, when set, is sent instead (it
+    /// is marked sensitive so it never shows up in debug output).
+    #[must_use]
+    pub fn with_authorization(mut self, strip: bool, credential: Option<HeaderValue>) -> Self {
+        self.strip_authorization = strip || credential.is_some();
+        self.authorization = credential.map(|mut v| {
+            v.set_sensitive(true);
+            v
+        });
+        self
     }
 
     /// Base URL string.
@@ -131,10 +151,14 @@ impl Upstream {
                 || *name == header::HOST
                 || *name == header::CONTENT_LENGTH
                 || is_routed_header(name.as_str())
+                || (self.strip_authorization && *name == header::AUTHORIZATION)
             {
                 continue;
             }
             out.append(name.clone(), value.clone());
+        }
+        if let Some(credential) = &self.authorization {
+            out.insert(header::AUTHORIZATION, credential.clone());
         }
         if let Some(len) = content_length {
             out.insert(header::CONTENT_LENGTH, len.into());

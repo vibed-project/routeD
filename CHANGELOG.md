@@ -6,7 +6,18 @@ minor versions may still break APIs.
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Optional hiveD Run-token authentication on the forwarding path (ADR-0028,
+  routeD#82). With `--run-token-keys-url` or `--run-token-keys-file` set, every
+  forwarded request needs a Keeper-signed PASETO v4.public Run token with
+  audience `routed`, verified offline; otherwise it is refused with `401` in
+  the OpenAI error envelope. Decisions, the decision journal, spans and the
+  `routed.decision` log line record the hive, Colony and Run (new optional
+  `caller` field). The token is not forwarded to the gateway;
+  `--upstream-authorization-file` sets the key routeD presents instead. Off by
+  default: nothing changes without a key source. Inline mode only; extproc
+  refuses to start with it. New crate `routed-authn`.
 
 ## [0.1.8] - 2026-12-13
 

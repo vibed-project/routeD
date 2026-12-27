@@ -425,6 +425,15 @@ impl Telemetry {
             "routed.decision.latency_ms",
             i64::try_from(latency.as_millis()).unwrap_or(i64::MAX),
         );
+        if let Some(c) = &d.caller {
+            span.set_attribute("routed.caller.hive", c.hive.clone());
+            span.set_attribute("routed.caller.colony", c.colony.clone());
+            span.set_attribute("routed.caller.run", c.run.clone());
+            span.set_attribute("routed.caller.attempt", i64::from(c.attempt));
+            if let Some(agent) = &c.agent {
+                span.set_attribute("routed.caller.agent", agent.clone());
+            }
+        }
         if let Some(h) = prompt_hash {
             span.set_attribute("routed.prompt.hash", h.to_owned());
         }
@@ -442,6 +451,11 @@ impl Telemetry {
             estimated_savings_eur = d.estimated_savings_eur.unwrap_or(0.0),
             snapshot_hash = %d.snapshot_hash,
             fallback = d.fallback,
+            // Only present for an authenticated caller (ADR-0028); `None` records nothing.
+            hive = d.caller.as_ref().map(|c| c.hive.as_str()),
+            colony = d.caller.as_ref().map(|c| c.colony.as_str()),
+            run = d.caller.as_ref().map(|c| c.run.as_str()),
+            attempt = d.caller.as_ref().map(|c| c.attempt),
             latency_ms = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX),
             "decision"
         );
@@ -481,6 +495,7 @@ mod tests {
             degraded: Vec::new(),
             notes: Vec::new(),
             dry_run: false,
+            caller: None,
         };
         t.record_decision(&decision, Duration::from_millis(1), None, "decide");
         let text = t.encode_metrics().unwrap_or_default();

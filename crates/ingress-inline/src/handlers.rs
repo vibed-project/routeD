@@ -263,6 +263,22 @@ pub async fn decide_bytes(
     body: &[u8],
     mode: &str,
 ) -> Result<Decided, Response> {
+    decide_bytes_as(state, path, headers, body, mode, None).await
+}
+
+/// [`decide_bytes`] for an authenticated caller: its hive, Colony and Run are
+/// recorded in the decision, the journal and the telemetry (ADR-0028).
+///
+/// # Errors
+/// A complete error [`Response`] (not ready, malformed, too large).
+pub async fn decide_bytes_as(
+    state: &AppState,
+    path: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+    mode: &str,
+    caller: Option<routed_decision::Caller>,
+) -> Result<Decided, Response> {
     let Some(snapshot) = state.snapshot.load() else {
         state
             .telemetry
@@ -319,6 +335,7 @@ pub async fn decide_bytes(
     for ignored in &req_headers.ignored {
         decision.notes.push(format!("ignored header {ignored}"));
     }
+    decision.caller = caller;
     let latency = started.elapsed();
     decision.latency_ms = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX);
     let hash = state
@@ -534,6 +551,29 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
             None,
         );
     };
+    // Everything forwarded spends the gateway's budget, so the Run-token check
+    // (when configured) comes before any routing or body work.
+    let caller = match state.forward_authn.authenticate(req.headers()) {
+        crate::authn::AuthDecision::Allow(identity) => identity.caller,
+        crate::authn::AuthDecision::Deny { status, reason } => {
+            state
+                .telemetry
+                .metrics
+                .requests_rejected_total
+                .get_or_create(&NameLabel {
+                    name: "unauthenticated".into(),
+                })
+                .inc();
+            tracing::warn!(
+                target: "routed.authn",
+                authenticator = state.forward_authn.name(),
+                status,
+                reason = %reason,
+                "forwarding request refused"
+            );
+            return crate::errors::auth_denied(status, &reason);
+        }
+    };
     let query = req
         .uri()
         .query()
@@ -579,10 +619,11 @@ pub async fn proxy(State(state): State<Arc<AppState>>, req: Request) -> Response
         Ok(x) => x,
         Err(r) => return r,
     };
-    let decided = match decide_bytes(&state, &path, &parts.headers, &body, "inline").await {
-        Ok(d) => d,
-        Err(r) => return r,
-    };
+    let decided =
+        match decide_bytes_as(&state, &path, &parts.headers, &body, "inline", caller).await {
+            Ok(d) => d,
+            Err(r) => return r,
+        };
     let d = &decided.decision;
     let hmax = state.config.decision_header_max;
     if d.dry_run {
