@@ -607,6 +607,46 @@ applies within that time. The decision, journal, span and
 `routed.decision` log line record the result (`pdp`, `pdp_reason`). `/v1/decide`
 and pass-through requests do not consult the PDP.
 
+## SPIFFE workload identity
+
+On platforms that run SPIRE or another SPIFFE implementation, routeD can
+serve over mTLS with its X.509-SVID and authorize callers by SPIFFE ID
+(ADR-0029). It is off by default: a router without these settings serves
+plain HTTP exactly as before.
+
+| Flag | Environment | Meaning |
+|------|-------------|---------|
+| `--spiffe-socket` | `ROUTED_SPIFFE_SOCKET` | Workload API socket, `unix:///run/spiffe/sockets/agent.sock` or a path |
+| `--spiffe-trust-domain` | `ROUTED_SPIFFE_TRUST_DOMAIN` | The trust domain, for example `example.org` |
+| `--spiffe-allowed-ids` | `ROUTED_SPIFFE_ALLOWED_IDS` | Comma separated exact SPIFFE IDs allowed to call, all in the trust domain, for example `spiffe://example.org/hived/acme/keeper` |
+| `--spiffe-ready-timeout-secs` | `ROUTED_SPIFFE_READY_TIMEOUT_SECS` | How long startup waits for the first SVID (default 30) |
+
+With the Helm chart, set them through `extraEnv`, mount the agent's socket
+directory (the SPIFFE CSI driver, or a `hostPath`) with `extraVolumes` and
+`extraVolumeMounts`, and set `probeScheme: HTTPS`, because the port then
+speaks TLS. Register routeD with the agent as
+`spiffe://<trust-domain>/routed/<instance>`.
+
+What changes:
+
+- The inline listener serves TLS with the X.509-SVID. A client certificate is
+  optional at the handshake, but one that is presented must chain to the trust
+  domain's bundle; expired and foreign certificates are refused.
+- `/v1/decide` and `/v1/feedback` need an allowed identity: a client
+  certificate, or a JWT-SVID with audience `routed` as `Authorization: Bearer`.
+  The forwarded model API needs the client certificate. There `Authorization`
+  is the gateway's (or a Run token's, see above), so the SVID identifies the
+  hop and the Run token says for whom. A caller without an identity gets `401`,
+  one that is not on the allowlist `403`. `/healthz`, `/readyz` and `/metrics`
+  stay open.
+- Each decision records `spiffeId` (JSON, journal, span
+  `routed.caller.spiffe_id`, log field `spiffe_id`).
+- The SVID, the bundle and the JWT keys rotate as the agent pushes them; no
+  restart. If the agent goes away the router keeps the last good material and
+  retries. An SVID that expires meanwhile is refused by every peer. At startup
+  the router fails if no SVID arrives or the allowlist is empty.
+- Inline mode only: `--mode extproc` refuses to start with SPIFFE set.
+
 ## Operational checklist
 
 | Check | Why |

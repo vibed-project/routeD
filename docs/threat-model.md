@@ -59,6 +59,13 @@ the PDP only ever sees identifiers from the verified token plus tier names,
 never prompts. Residual: with the PDP on, its availability is the router's
 availability, and cached answers delay a revocation by the cache TTL.
 
+Optional: with SPIFFE configured (ADR-0029) the listener is mTLS, and the
+decision API and the forwarded model API need an allowed SPIFFE ID, taken
+from a verified certificate or JWT-SVID and never from a header. Residual:
+the allowlist is static, a compromised allowed workload is trusted until it
+is removed, probes and metrics stay open on the same port, and ext_proc mode
+is not covered.
+
 Residual: a caller who can freely rephrase prompts can steer the *task*
 classification (e.g. phrase everything as "chat"); policies must not treat
 task labels as a security boundary. Data classes with header/PII detection

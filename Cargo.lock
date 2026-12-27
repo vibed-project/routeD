@@ -3164,6 +3164,7 @@ dependencies = [
  "routed-proto",
  "routed-router",
  "routed-snapshot",
+ "routed-spiffe",
  "routed-telemetry",
  "routed-version",
  "routedctl",
@@ -3333,12 +3334,14 @@ dependencies = [
  "routed-security",
  "routed-snapshot",
  "routed-telemetry",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
  "time",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tracing",
  "tracing-opentelemetry",
@@ -3464,6 +3467,40 @@ dependencies = [
  "serde_json",
  "sha2",
  "strum",
+]
+
+[[package]]
+name = "routed-spiffe"
+version = "0.1.8"
+dependencies = [
+ "base64ct",
+ "http",
+ "hyper-util",
+ "prost",
+ "protox",
+ "rcgen",
+ "ring",
+ "routed-authn",
+ "routed-classify",
+ "routed-decision",
+ "routed-ingress-inline",
+ "routed-mockgateway",
+ "routed-policy",
+ "routed-snapshot",
+ "routed-telemetry",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "tower",
+ "tracing",
+ "x509-parser",
 ]
 
 [[package]]

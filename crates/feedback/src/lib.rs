@@ -67,6 +67,9 @@ pub struct DecisionRecord {
     /// What the central PDP said, when one is configured (ADR-0030).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdp: Option<routed_decision::Pdp>,
+    /// The caller's SPIFFE ID, when SPIFFE is configured (ADR-0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spiffe_id: Option<String>,
 }
 
 /// A serde-renamed enum's canonical JSON label (the same string the
@@ -108,6 +111,7 @@ impl DecisionRecord {
             snapshot_hash: d.snapshot_hash.clone(),
             caller: d.caller.clone(),
             pdp: d.pdp.clone(),
+            spiffe_id: d.spiffe_id.clone(),
         }
     }
 }

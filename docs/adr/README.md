@@ -48,3 +48,4 @@ implementation details do not get an ADR.
 | [0027](0027-detector-models.md) | Dedicated PII and injection detector models | Accepted |
 | [0028](0028-run-token-authentication.md) | Run-token authentication on the forwarding path | Accepted |
 | [0030](0030-pdp-narrowing.md) | A central PDP may narrow model tiers per caller | Accepted |
+| [0029](0029-spiffe-workload-identity.md) | SPIFFE workload identity | Accepted |

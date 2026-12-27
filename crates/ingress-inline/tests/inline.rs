@@ -271,6 +271,8 @@ async fn dry_run_returns_decision_without_forwarding() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v["outcome"], "ROUTE");
     assert_eq!(v["dryRun"], true);
+    // Without SPIFFE the decision has no identity fields at all (ADR-0029).
+    assert!(v.get("spiffeId").is_none());
     assert_eq!(headers.get("x-routed-outcome").unwrap(), "ROUTE");
     assert!(h.mock.recorded().await.is_empty());
 }
@@ -925,6 +927,7 @@ impl routed_ingress_inline::authn::Authenticator for BearerGate {
                 groups: vec!["platform".into()],
                 caller: None,
                 claims: None,
+                spiffe_id: None,
             }),
             Some(_) => AuthDecision::Deny {
                 status: 403,

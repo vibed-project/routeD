@@ -27,6 +27,14 @@ minor versions may still break APIs.
   `--upstream-authorization-file` sets the key routeD presents instead. Off by
   default: nothing changes without a key source. Inline mode only; extproc
   refuses to start with it. New crate `routed-authn`.
+- Optional SPIFFE workload identity (ADR-0029, routeD#83). With
+  `--spiffe-socket`, `--spiffe-trust-domain` and `--spiffe-allowed-ids` set,
+  the inline ingress serves over mTLS with the X.509-SVID from the Workload
+  API (rotating without a restart), authorizes callers by exact SPIFFE ID,
+  accepts JWT-SVIDs (audience `routed`) on the decision API, and records the
+  caller's `spiffeId` in each decision, the journal, the span and the log
+  line. Off by default: nothing changes without it. Inline mode only. New
+  crate `routed-spiffe`; the chart gains `probeScheme` (default `HTTP`).
 
 ## [0.1.8] - 2026-12-13
 

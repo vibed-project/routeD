@@ -185,6 +185,7 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
         args.mode != Mode::Extproc || upstream_authorization.is_none(),
         "--upstream-authorization-file applies to --mode inline only"
     );
+    let spiffe = spiffe_identity(&args).await?;
     let finish_state = move |mut state: AppState| {
         if let Some(p) = pdp {
             state = state.with_pdp(p);
@@ -219,14 +220,20 @@ async fn serve(args: cli::ServeArgs) -> anyhow::Result<()> {
                 passthrough_all: args.passthrough_all,
                 ..Config::default()
             };
-            let state = Arc::new(finish_state(AppState::new(
+            let mut state = finish_state(AppState::new(
                 Arc::clone(&holder),
                 classifier,
                 Arc::clone(&telemetry),
                 config,
-            )?));
+            )?);
             let addr: std::net::SocketAddr = args.http_addr.parse()?;
-            routed_ingress_inline::serve(addr, state, shutdown_signal()).await?;
+            if let Some((source, auth)) = spiffe {
+                state = state.with_peer_authenticator(auth);
+                routed_ingress_inline::serve_tls(addr, Arc::new(state), source, shutdown_signal())
+                    .await?;
+            } else {
+                routed_ingress_inline::serve(addr, Arc::new(state), shutdown_signal()).await?;
+            }
         }
         Mode::Extproc => {
             // The upstream client exists but is never contacted: ext_proc
@@ -373,6 +380,47 @@ fn upstream_authorization(
     let value = axum::http::HeaderValue::from_str(&format!("Bearer {key}"))
         .map_err(|_| anyhow::anyhow!("{} does not hold a valid header value", path.display()))?;
     Ok(Some(value))
+}
+
+/// SPIFFE identity and authenticator, when configured (ADR-0029). Startup
+/// fails if the allowlist is empty or no SVID arrives: a router asked to use
+/// SPIFFE must not serve without it.
+async fn spiffe_identity(
+    args: &cli::ServeArgs,
+) -> anyhow::Result<
+    Option<(
+        Arc<routed_spiffe::SpiffeSource>,
+        Arc<routed_spiffe::SpiffeAuthenticator>,
+    )>,
+> {
+    let configured = args.spiffe_socket.is_some()
+        || args.spiffe_trust_domain.is_some()
+        || !args.spiffe_allowed_ids.is_empty();
+    if !configured {
+        return Ok(None);
+    }
+    let (Some(socket), Some(td)) = (&args.spiffe_socket, &args.spiffe_trust_domain) else {
+        anyhow::bail!("--spiffe-socket and --spiffe-trust-domain go together");
+    };
+    anyhow::ensure!(
+        args.mode == Mode::Inline,
+        "SPIFFE applies to --mode inline only; in extproc mode authenticate at Envoy"
+    );
+    let path = socket.strip_prefix("unix://").unwrap_or(socket);
+    let source = routed_spiffe::SpiffeSource::new(std::path::Path::new(path), td)?;
+    let auth =
+        routed_spiffe::SpiffeAuthenticator::new(Arc::clone(&source), &args.spiffe_allowed_ids)?;
+    source.spawn();
+    source
+        .wait_ready(Duration::from_secs(args.spiffe_ready_timeout_secs))
+        .await?;
+    tracing::info!(
+        trust_domain = %td,
+        own_id = %source.own_id().map(|i| i.to_string()).unwrap_or_default(),
+        allowed = args.spiffe_allowed_ids.len(),
+        "SPIFFE workload identity enabled (mTLS)"
+    );
+    Ok(Some((source, auth)))
 }
 
 async fn shutdown_signal() {

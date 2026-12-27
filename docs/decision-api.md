@@ -42,6 +42,16 @@ anything else is refused with `401` and the OpenAI error envelope
 `/v1/feedback` and the health endpoints are not affected (ADR-0020). The
 decision records the caller in `caller` (ADR-0028).
 
+## SPIFFE callers
+
+With SPIFFE configured (see [Operations](./operations.md#spiffe-workload-identity))
+the router serves TLS. `/v1/decide` and `/v1/feedback` need an allowed SPIFFE
+identity: a client certificate (X.509-SVID), or `Authorization: Bearer
+<JWT-SVID>` with audience `routed`. Without one the answer is `401`, for an ID
+not on the allowlist `403`, both with the OpenAI error envelope. The forwarded
+model API needs the client certificate. The decision names the caller in
+`spiffeId` (ADR-0029).
+
 ## Request body limit
 
 `POST /v1/decide` and the inline proxy routes accept request bodies up to
@@ -105,6 +115,8 @@ document is on the span), `X-Routed-Estimated-Cost`.
 | `dryRun` | bool | `true` when `X-Routed-Dry-Run` was set (omitted when false) |
 | `pdp` | object | `{result, denied?, reason?, cached?}`: what the central PDP said (`allow`, `narrowed`, `deny` or `error`); present only when a PDP is configured and was asked. Denied tiers carry `eliminatedBy: "pdp.denied"` (ADR-0030) |
 | `caller` | object | `{hive, colony, run, attempt, agent?}` of the verified hiveD Run token; present only when run-token authentication is on and the request carried one (ADR-0028) |
+
+| `spiffeId` | string | The caller's SPIFFE ID from its verified X.509-SVID or JWT-SVID; present only when SPIFFE is configured (ADR-0029) |
 
 Every `eliminatedBy` value comes from a closed set: `hardConstraints.denyIfRiskScoreAbove`,
 `dataClass.allowedDataClasses`, `dataClass.requireJurisdiction`, `dataClass.forbidCloudActExposed`,

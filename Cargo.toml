@@ -75,6 +75,7 @@ base64ct = { version = "1", features = ["alloc"] }
 # --- Run-token verification (ADR-0028): Ed25519 via ring (already in the tree through rustls), RFC 3339 claim times ---
 ring = "0.17"
 time = { version = "0.3", default-features = false, features = ["std", "parsing", "formatting"] }
+# --- SPIFFE workload identity (ADR-0029): ring is the only crypto provider ---
 # --- Phase 4: ONNX inference (behind the `onnx` feature, ADR-0002/0016) ---
 # load-dynamic (ADR-0002 fallback 1): the pyke static binaries need a newer
 # libstdc++ than the pinned bookworm toolchain ships; the Microsoft shared
@@ -86,6 +87,7 @@ routed-version = { path = "crates/version" }
 routed-api = { path = "crates/api" }
 routed-artifact = { path = "crates/artifact" }
 routed-authn = { path = "crates/authn" }
+routed-spiffe = { path = "crates/spiffe" }
 routed-proto = { path = "crates/proto" }
 routed-snapshot = { path = "crates/snapshot" }
 routed-policy = { path = "crates/policy" }

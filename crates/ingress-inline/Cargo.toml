@@ -17,7 +17,9 @@ tokio.workspace = true
 tracing.workspace = true
 axum.workspace = true
 hyper.workspace = true
-hyper-util.workspace = true
+hyper-util = { workspace = true, features = ["server-auto", "service"] }
+rustls.workspace = true
+tokio-rustls.workspace = true
 hyper-rustls.workspace = true
 http.workspace = true
 http-body.workspace = true

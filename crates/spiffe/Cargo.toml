@@ -1,0 +1,48 @@
+[package]
+name = "routed-spiffe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Optional SPIFFE workload identity (ADR-0029): Workload API client, X.509-SVID mTLS and JWT-SVID verification."
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+prost.workspace = true
+tower = { workspace = true, features = ["util"] }
+hyper-util.workspace = true
+http.workspace = true
+rustls.workspace = true
+base64ct.workspace = true
+ring.workspace = true
+x509-parser = { version = "0.18", default-features = false }
+routed-ingress-inline.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+protox.workspace = true
+
+[dev-dependencies]
+rcgen = "0.14"
+tokio-stream = { workspace = true, features = ["net"] }
+tokio-rustls.workspace = true
+routed-decision.workspace = true
+routed-authn = { workspace = true, features = ["test-util"] }
+routed-classify.workspace = true
+routed-policy.workspace = true
+routed-snapshot.workspace = true
+routed-telemetry.workspace = true
+routed-mockgateway.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -349,6 +349,10 @@ pub struct Decision {
     /// What the central PDP said, when one is configured (ADR-0030).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdp: Option<Pdp>,
+    /// The caller's SPIFFE ID, from a verified X.509-SVID or JWT-SVID
+    /// (ADR-0029). Absent unless SPIFFE is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spiffe_id: Option<String>,
 }
 
 impl Decision {
@@ -385,6 +389,7 @@ impl Decision {
             dry_run: input.hints.dry_run,
             caller: None,
             pdp: None,
+            spiffe_id: None,
         }
     }
 
