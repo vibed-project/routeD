@@ -47,6 +47,7 @@ impl ParsedRequest {
         default_output_tokens: u64,
     ) -> DecisionInput {
         DecisionInput {
+            denied_tiers: std::collections::BTreeSet::new(),
             tenant: headers.tenant.clone(),
             agent: headers.agent.clone(),
             path: path.to_owned(),

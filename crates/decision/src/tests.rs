@@ -162,6 +162,7 @@ fn snapshot() -> Snapshot {
 
 fn input(model: &str) -> DecisionInput {
     DecisionInput {
+        denied_tiers: std::collections::BTreeSet::new(),
         tenant: Some("a".into()),
         agent: None,
         path: "/v1/chat/completions".into(),
@@ -602,6 +603,9 @@ fn every_elimination_reason_is_exercised() {
         },
     ));
     collect(decide(&input("auto"), &base()));
+    let mut i = input("auto");
+    i.denied_tiers = denied(&["us-cheap"]);
+    collect(decide(&i, &base()));
 
     let all: BTreeSet<String> = EliminationReason::iter().map(|r| r.to_string()).collect();
     let missing: Vec<_> = all.difference(&seen).collect();
@@ -632,4 +636,81 @@ fn glob_semantics() {
     assert!(glob_match("*-eu", "mistral-eu"));
     assert!(glob_match("auto", "auto"));
     assert!(!glob_match("auto", "Auto"));
+}
+
+// --- central PDP narrowing (ADR-0030) ---
+
+fn denied(tiers: &[&str]) -> std::collections::BTreeSet<String> {
+    tiers.iter().map(|t| (*t).to_owned()).collect()
+}
+
+#[test]
+fn an_empty_denied_set_changes_nothing() {
+    let plain = decide(&input("auto"), &base());
+    let mut i = input("auto");
+    i.denied_tiers = std::collections::BTreeSet::new();
+    assert_eq!(decide(&i, &base()), plain);
+    assert!(plain.pdp.is_none());
+}
+
+#[test]
+fn a_denied_tier_is_eliminated_and_the_next_best_wins() {
+    let mut i = input("auto");
+    i.denied_tiers = denied(&["us-cheap"]);
+    let d = decide(&i, &base());
+    assert_eq!(
+        reason_of(&d, "us-cheap"),
+        Some(EliminationReason::PdpDenied)
+    );
+    assert_eq!(d.outcome, Outcome::Route);
+    assert_ne!(d.selected_tier.as_deref(), Some("us-cheap"));
+    assert_eq!(EliminationReason::PdpDenied.to_string(), "pdp.denied");
+}
+
+#[test]
+fn denying_everything_blocks_even_the_fallback_tier() {
+    let candidates = super::candidate_tiers(&snapshot(), &input("auto"));
+    assert!(!candidates.is_empty());
+    let mut i = input("auto");
+    i.denied_tiers = candidates.iter().cloned().collect();
+    let d = decide(&i, &base());
+    assert_eq!(d.outcome, Outcome::Block);
+    assert!(d.selected_tier.is_none());
+    // Degraded classification takes the relaxed fallback path: still blocked.
+    let degraded = Findings {
+        degraded: vec!["classifier".into()],
+        ..Default::default()
+    };
+    assert_eq!(decide(&i, &degraded).outcome, Outcome::Block);
+}
+
+#[test]
+fn the_pdp_cannot_bring_back_a_tier_the_policy_removed() {
+    // `personal` data removes the non-EU tiers. Denying a tier that survived
+    // changes the choice; naming the ones already gone changes nothing, and
+    // there is no way to express "allow".
+    let mut i = input("auto");
+    i.hints.data_classes = ["personal".to_owned()].into_iter().collect();
+    let before = decide(&i, &base());
+    let gone: Vec<String> = before
+        .candidates
+        .iter()
+        .filter(|c| c.eliminated_by.is_some())
+        .map(|c| c.tier.clone())
+        .collect();
+    assert!(!gone.is_empty());
+    let mut j = i.clone();
+    j.denied_tiers = gone.iter().cloned().collect();
+    let after = decide(&j, &base());
+    assert_eq!(after.selected_tier, before.selected_tier);
+    for c in &after.candidates {
+        if gone.contains(&c.tier) {
+            assert_ne!(c.eliminated_by, None, "{} was brought back", c.tier);
+        }
+    }
+}
+
+#[test]
+fn candidate_tiers_are_empty_for_unrouted_requests() {
+    assert!(super::candidate_tiers(&snapshot(), &input("gpt-4o")).is_empty());
 }

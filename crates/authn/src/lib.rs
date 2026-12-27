@@ -6,6 +6,9 @@
 //! are configured, or fetched from the Keeper's `/.well-known/hived-keys.json`
 //! and refreshed in the background. It knows nothing about HTTP serving; the
 //! ingress wraps it in its `Authenticator` seam (ADR-0020).
+//!
+//! [`pdp`] is the optional client for a central policy decision point (`OpenID`
+//! `AuthZEN`, ADR-0030).
 
 // Test code (and the `test-util` helpers other crates use in their tests) may unwrap.
 #![cfg_attr(
@@ -15,6 +18,7 @@
 
 pub mod keys;
 pub mod paseto;
+pub mod pdp;
 pub mod runtoken;
 
 pub use keys::{KeyError, KeySet, KeySources, KeyStore, PublicKey, key_id};

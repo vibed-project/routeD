@@ -187,6 +187,7 @@ fn arb_world() -> impl Strategy<Value = World> {
             World {
                 snapshot: Snapshot::from_core(core),
                 input: DecisionInput {
+                    denied_tiers: std::collections::BTreeSet::new(),
                     tenant: None,
                     agent: None,
                     path: "/v1/chat/completions".into(),

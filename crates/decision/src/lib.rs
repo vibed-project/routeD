@@ -591,6 +591,9 @@ pub fn request_fact_violation(
     findings: &Findings,
     data_class: &[&CompiledDataClass],
 ) -> Option<EliminationReason> {
+    if input.denied_tiers.contains(&tier.name) {
+        return Some(EliminationReason::PdpDenied);
+    }
     if policy.respect_data_class {
         // Every applicable class, most restrictive first (ADR-0007).
         if let Some(r) = data_class
@@ -670,6 +673,10 @@ pub fn hard_constraint_violation(
     input_tokens: u64,
     output_tokens: u64,
 ) -> Option<EliminationReason> {
+    // 1b. a central PDP removed the tier for this caller (ADR-0030)
+    if input.denied_tiers.contains(&tier.name) {
+        return Some(EliminationReason::PdpDenied);
+    }
     // 2. data class
     if policy.respect_data_class {
         // Every applicable class, most restrictive first (ADR-0007).
@@ -731,6 +738,29 @@ fn parameters_for(policy: &CompiledPolicy, findings: &Findings) -> Parameters {
 /// pass-through traffic.
 #[must_use]
 pub fn is_routed(snapshot: &Snapshot, input: &DecisionInput) -> bool {
+    routed_policy(snapshot, input).is_some()
+}
+
+/// The tiers a routed request could end up on: the matched policy's candidates
+/// and its fallback tier, sorted and unique. Empty when the request is not
+/// routed. This is what a central PDP is asked about (ADR-0030).
+#[must_use]
+pub fn candidate_tiers(snapshot: &Snapshot, input: &DecisionInput) -> Vec<String> {
+    let Some(policy) = routed_policy(snapshot, input) else {
+        return Vec::new();
+    };
+    policy
+        .candidates
+        .iter()
+        .chain(policy.fallback_tier.iter())
+        .filter(|t| snapshot.tier(t).is_some())
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn routed_policy<'a>(snapshot: &'a Snapshot, input: &DecisionInput) -> Option<&'a CompiledPolicy> {
     let matching: Vec<&CompiledPolicy> = snapshot
         .core
         .policies
@@ -743,7 +773,7 @@ pub fn is_routed(snapshot: &Snapshot, input: &DecisionInput) -> bool {
         &Findings::default(),
         &snapshot.hash,
     );
-    select_policy(&matching, input.hints.policy.as_deref(), &mut scratch).is_some_and(|p| {
+    select_policy(&matching, input.hints.policy.as_deref(), &mut scratch).filter(|p| {
         p.match_
             .model_aliases
             .iter()

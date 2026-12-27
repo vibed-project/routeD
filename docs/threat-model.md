@@ -51,6 +51,14 @@ from the gateway. Residual: tokens are bearer secrets valid until `exp`
 policy hint headers `X-Routed-Tenant` / `X-Routed-Agent` are still chosen by
 the caller, and ext_proc mode does not verify tokens (authenticate at Envoy).
 
+Optional: a central PDP (OpenID AuthZEN, ADR-0030) can remove model tiers per
+Run, Colony or person. It only narrows, so a compromised or misconfigured PDP
+cannot route a request to a tier the policy excluded; it can deny service.
+No answer, an error or a malformed answer denies every tier (fail closed), and
+the PDP only ever sees identifiers from the verified token plus tier names,
+never prompts. Residual: with the PDP on, its availability is the router's
+availability, and cached answers delay a revocation by the cache TTL.
+
 Residual: a caller who can freely rephrase prompts can steer the *task*
 classification (e.g. phrase everything as "chat"); policies must not treat
 task labels as a security boundary. Data classes with header/PII detection

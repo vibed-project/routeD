@@ -924,6 +924,7 @@ impl routed_ingress_inline::authn::Authenticator for BearerGate {
                 subject: "tester".into(),
                 groups: vec!["platform".into()],
                 caller: None,
+                claims: None,
             }),
             Some(_) => AuthDecision::Deny {
                 status: 403,

@@ -62,6 +62,15 @@ pub struct Setup {
 
 /// `tokens`: require Run tokens signed by key seed 1, hive `acme`.
 pub async fn setup(tokens: bool, upstream_key: Option<&str>) -> Setup {
+    setup_full(tokens, upstream_key, None).await
+}
+
+/// [`setup`] with a central PDP attached.
+pub async fn setup_full(
+    tokens: bool,
+    upstream_key: Option<&str>,
+    pdp: Option<Arc<routed_authn::pdp::PdpClient>>,
+) -> Setup {
     let (mock_addr, mock) = routed_mockgateway::spawn().await.unwrap();
     let holder = Arc::new(SnapshotHolder::new());
     holder.store(resources());
@@ -82,6 +91,9 @@ pub async fn setup(tokens: bool, upstream_key: Option<&str>) -> Setup {
         let keys = KeyStore::fixed(KeySet::from_keys([signing_key(1).public()]));
         let verifier = RunTokenVerifier::new(keys, Some("acme".into()));
         state = state.with_forward_authenticator(RunTokenAuthenticator::new(verifier));
+    }
+    if let Some(p) = pdp {
+        state = state.with_pdp(p);
     }
     if let Some(k) = upstream_key {
         state = state.with_upstream_authorization(format!("Bearer {k}").parse().unwrap());

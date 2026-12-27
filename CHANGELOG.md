@@ -8,6 +8,15 @@ minor versions may still break APIs.
 
 ### Added
 
+- Optional central PDP (OpenID AuthZEN) that narrows model tiers per Run,
+  Colony or person (ADR-0030, routeD#84). With `--pdp-url` set (and Run-token
+  authentication on), routeD sends one batch evaluation per forwarded request
+  and eliminates the tiers the PDP denies (`pdp.denied`); it can never add a
+  tier. No answer, an error or a malformed answer denies every tier. Answers
+  can be cached (`--pdp-cache-secs`). Decisions gain an optional `pdp` object,
+  also in the journal, spans and the log line. Off by default; nothing changes
+  without `--pdp-url`.
+
 - Optional hiveD Run-token authentication on the forwarding path (ADR-0028,
   routeD#82). With `--run-token-keys-url` or `--run-token-keys-file` set, every
   forwarded request needs a Keeper-signed PASETO v4.public Run token with

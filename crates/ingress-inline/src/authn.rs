@@ -24,6 +24,8 @@ pub struct Identity {
     pub groups: Vec<String>,
     /// The hive, Colony and Run behind a verified Run token (ADR-0028).
     pub caller: Option<Caller>,
+    /// The full verified Run-token claims (the PDP subject, ADR-0030).
+    pub claims: Option<Box<routed_authn::RunClaims>>,
 }
 
 impl Identity {
@@ -103,6 +105,7 @@ impl RunTokenAuthenticator {
         Ok(Identity {
             subject: format!("run:{}/{}/{}", claims.hive, claims.colony, claims.run),
             groups: Vec::new(),
+            claims: Some(Box::new(claims.clone())),
             caller: Some(Caller {
                 hive: claims.hive,
                 colony: claims.colony,
