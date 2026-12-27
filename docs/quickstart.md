@@ -34,7 +34,7 @@ It needs Podman or Docker with Compose, curl and jq.
 
 Container images are published to `ghcr.io/vibed-project/routed` and
 `ghcr.io/vibed-project/routed-operator`, tagged with the release tag (for
-example `v0.1.8`). The Helm chart is published as an OCI artifact at
+example `v0.1.9`). The Helm chart is published as an OCI artifact at
 `oci://ghcr.io/vibed-project/charts/routed`.
 
 To build from source instead, the repository ships a pinned toolchain
@@ -322,11 +322,11 @@ Install the chart, pointing routeD at your gateway and mounting the routing
 resources as a ConfigMap:
 
 ```sh
-helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.8 \
+helm install routed oci://ghcr.io/vibed-project/charts/routed --version 0.1.9 \
   --namespace ai-platform --create-namespace \
   --set mode=inline \
   --set upstream=http://litellm:4000 \
-  --set image.tag=v0.1.8 \
+  --set image.tag=v0.1.9 \
   --set routing.enabled=true \
   --set-file routing.files.resources\.yaml=resources.yaml
 ```

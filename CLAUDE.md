@@ -91,7 +91,10 @@ Done additionally, post-v0.1.0 (see CHANGELOG): the decision API
 (ADR-0022, v0.1.3). Later releases are security and dependency updates.
 Private-registry credentials for `oci://` artifacts
 (`ROUTED_REGISTRY_AUTH_FILE`, ADR-0023) and the chart's
-`extraVolumeMounts` followed.
+`extraVolumeMounts` followed. v0.1.9 adds three opt-in caller controls
+for hiveD: Run-token authentication (ADR-0028), SPIFFE workload identity
+(ADR-0029) and a central AuthZEN PDP (ADR-0030), plus `--ca-file` (ADR-0031) for
+a private CA.
 
 In scope now: maintenance. The threat model's known gaps are closed
 (`failurePolicy: Fail` guidance in `docs/operations.md`, ADR-0023), and the
